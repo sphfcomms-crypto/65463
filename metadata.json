@@ -1,0 +1,6 @@
+{
+  "name": "RUSHLINE",
+  "description": "Premium real-time 3D arcade racing web game featuring the Velaro Furia R supercar, interactive garage showroom, performance tuning, and three sprint worlds: Riviera Run, Glacier Pass, and Tokyo Bay.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

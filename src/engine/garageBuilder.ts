@@ -1,196 +1,100 @@
-import * as THREE from 'three';
-import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
-import { ArticulatedCarRig, buildSupercarRig } from './carBuilder';
+import * as T from 'three';
+import { loadCar } from './carBuilder';
+import { mirror, Set3D, sun, surface } from './pack';
+import type { ModelId } from '../data/fleet';
 
-export interface GarageSceneBundle {
-  scene: THREE.Scene;
-  carRig: ArticulatedCarRig;
+export async function showroom(set: Set3D, id: ModelId) {
+  const { scene, world } = set;
+  const car = await loadCar(id, false);
+  scene.add(car.root);
+  const floor = surface(world, 'Polished_floor');
+  floor.roughness = 0.57;
+  const glass = mirror(scene, 23, 23, 0.24, floor.normalMap);
+  sun(scene, [-3, 9, -6], 2.08, 0xfff0e4, 6);
+  sun(scene, [4, 4, 7], 0.52, 0xaad2ff);
+  scene.add(new T.HemisphereLight(0xebebff, 0xcad7ff, 0.24));
+  const lamps = [
+    [0xff4b18, 40, 6.3, 1.6, 4],
+    [0xff5216, 24, 5.9, 1.8, -3.3],
+    [0xffad68, 81, -3, 3.44, 5],
+  ];
+  for (const [color, power, x, y, z] of lamps) {
+    const l = new T.PointLight(color, power, 13, 2);
+    l.position.set(x, y, z);
+    scene.add(l);
+  }
+  let angle: number | undefined;
+  return (
+    camera: T.PerspectiveCamera,
+    rear: boolean,
+    tuning: boolean,
+    dt: number,
+    time: number,
+    instant: boolean,
+    reflection: boolean
+  ) => {
+    glass.visible = reflection;
+    const target = rear || tuning ? 2.49 : 0.87;
+    if (angle === undefined || instant) angle = target;
+    angle += (target - angle) * (1 - Math.exp(-6 * dt));
+    const a = angle + Math.sin(time * 0.31) * 0.055;
+    const distance = tuning ? 8.25 : 7.9;
+    camera.position.set(
+      -distance * Math.sin(a),
+      1.45 + (tuning ? 0.26 : 0),
+      -distance * Math.cos(a)
+    );
+    camera.lookAt(0, 0.6, 0);
+    camera.fov = tuning ? 31 : 30.2;
+    camera.setViewOffset(1920, 1080, tuning ? -322 : -257, -28, 1920, 1080);
+  };
 }
 
-function createPolishedConcreteTexture(maxAnisotropy: number): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    ctx.fillStyle = '#20262e';
-    ctx.fillRect(0, 0, 256, 256);
-
-    // Subtle expansion joint grid lines & aggregate speckle
-    ctx.strokeStyle = '#15191f';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(0, 0, 256, 256);
-
-    for (let i = 0; i < 1600; i++) {
-      const x = (i * 73) % 256;
-      const y = (i * 137) % 256;
-      const v = 26 + ((i * 29) % 22);
-      ctx.fillStyle = `rgb(${v}, ${v + 4}, ${v + 8})`;
-      ctx.fillRect(x, y, 2, 2);
-    }
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(14, 14);
-  tex.anisotropy = maxAnisotropy;
-  return tex;
-}
-
-export function buildGarageShowroomScene(
-  envMap: THREE.Texture,
-  isSoftwareGl: boolean,
-  maxAnisotropy: number
-): GarageSceneBundle {
-  const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x090d12);
-  scene.environment = envMap;
-  scene.fog = new THREE.FogExp2(0x090d12, 0.028);
-
-  if (!isSoftwareGl) {
-    RectAreaLightUniformsLib.init();
-  }
-
-  // Polished dark epoxy concrete floor
-  const floorTex = createPolishedConcreteTexture(maxAnisotropy);
-  const floorMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    map: floorTex,
-    roughness: 0.24,
-    metalness: 0.34,
-  });
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(56, 64), floorMat);
-  floor.rotation.x = -Math.PI * 0.5;
-  floor.receiveShadow = !isSoftwareGl;
-  scene.add(floor);
-
-  // Illuminated showroom turntable pad lines (offset +0.012m on Y to avoid z-fighting)
-  const padRingMat = new THREE.MeshBasicMaterial({
-    color: 0xdafe32,
-    transparent: true,
-    opacity: 0.32,
-  });
-  const padRing = new THREE.Mesh(new THREE.RingGeometry(3.15, 3.21, 64), padRingMat);
-  padRing.rotation.x = -Math.PI * 0.5;
-  padRing.position.set(1.15, 0.012, 0.15);
-  scene.add(padRing);
-
-  // Architectural concrete hangar portal ribs (receding into background)
-  const concreteMat = new THREE.MeshStandardMaterial({
-    color: 0x1a2028,
-    roughness: 0.76,
-    metalness: 0.12,
-  });
-  const darkSteelMat = new THREE.MeshStandardMaterial({
-    color: 0x10151b,
-    roughness: 0.45,
-    metalness: 0.68,
-  });
-  const warmLedStripMat = new THREE.MeshStandardMaterial({
-    color: 0xfff0d4,
-    emissive: 0xffcf86,
-    emissiveIntensity: 3.4,
-    roughness: 0.1,
-  });
-  const coolLedStripMat = new THREE.MeshStandardMaterial({
-    color: 0xe6f7ff,
-    emissive: 0x9cdfff,
-    emissiveIntensity: 2.2,
-    roughness: 0.1,
-  });
-
-  for (let i = -2; i <= 5; i++) {
-    const zPos = -i * 4.4 + 3.5;
-
-    // Left & right angled architectural columns
-    for (const side of [-1, 1]) {
-      const col = new THREE.Mesh(new THREE.BoxGeometry(0.85, 7.2, 0.95), concreteMat);
-      col.position.set(side * 9.2, 3.6, zPos);
-      col.rotation.z = side * 0.08;
-      scene.add(col);
-
-      // Vertical warm accent light slot inside column
-      const slot = new THREE.Mesh(new THREE.BoxGeometry(0.08, 4.6, 0.12), warmLedStripMat);
-      slot.position.set(side * 8.72, 2.8, zPos);
-      scene.add(slot);
-    }
-
-    // Overhead angled concrete roof beam
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(19.4, 0.75, 0.9), concreteMat);
-    beam.position.set(0, 6.85, zPos);
-    scene.add(beam);
-
-    // Suspended linear studio LED softbox bar
-    const ledBar = new THREE.Mesh(new THREE.BoxGeometry(8.8, 0.09, 0.32), i % 2 === 0 ? warmLedStripMat : coolLedStripMat);
-    ledBar.position.set(1.1, 5.85, zPos);
-    scene.add(ledBar);
-  }
-
-  // Rear hangar bulkhead wall & mezzanine balcony glass
-  const backWall = new THREE.Mesh(new THREE.BoxGeometry(24, 9, 0.8), concreteMat);
-  backWall.position.set(0, 4.5, -20.5);
-  scene.add(backWall);
-
-  const mezzanineBeam = new THREE.Mesh(new THREE.BoxGeometry(20, 0.45, 2.8), darkSteelMat);
-  mezzanineBeam.position.set(0, 3.8, -18.8);
-  scene.add(mezzanineBeam);
-
-  // Studio tool chests anchored flush against right hangar wall
-  for (let c = 0; c < 3; c++) {
-    const cabinet = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.35, 2.2), darkSteelMat);
-    cabinet.position.set(7.8, 0.675, -1.5 - c * 3.2);
-    scene.add(cabinet);
-  }
-
-  // Hero Supercar: Velaro Furia R staged in Front-3/4 Showroom Stance on right two-thirds
-  const carRig = buildSupercarRig({
-    paintHex: '#c91220',
-    accentHex: '#dafe32',
-    isSoftwareGl,
-  });
-  carRig.root.position.set(1.25, 0, 0.25);
-  // Rotate so front nose (-Z local) points front-left toward the showroom camera!
-  carRig.root.rotation.y = Math.PI * 0.77;
-  // Turn front wheels slightly toward viewer to showcase forged alloy spokes & lime caliper
-  carRig.wheelSteerPivots[0].rotation.y = -0.26;
-  carRig.wheelSteerPivots[1].rotation.y = -0.26;
-  scene.add(carRig.root);
-
-  // 3-Point Warm/Cool Automotive Studio Lighting
-  const hemi = new THREE.HemisphereLight(0x9bc4ff, 0x161311, 0.72);
-  scene.add(hemi);
-
-  const keyLight = new THREE.DirectionalLight(0xffe6c2, 3.35);
-  keyLight.position.set(-4.2, 7.2, 6.8);
-  keyLight.target.position.set(1.25, 0.55, 0.25);
-  scene.add(keyLight.target);
-  if (!isSoftwareGl) {
-    keyLight.castShadow = true;
-    keyLight.shadow.mapSize.set(1024, 1024);
-    keyLight.shadow.camera.near = 1;
-    keyLight.shadow.camera.far = 22;
-    keyLight.shadow.camera.left = -5;
-    keyLight.shadow.camera.right = 5;
-    keyLight.shadow.camera.top = 5;
-    keyLight.shadow.camera.bottom = -5;
-    keyLight.shadow.bias = -0.0005;
-    keyLight.shadow.normalBias = 0.02;
-  }
-  scene.add(keyLight);
-
-  const coolRimLight = new THREE.DirectionalLight(0x7acbff, 1.85);
-  coolRimLight.position.set(-5.8, 4.4, -5.5);
-  coolRimLight.target.position.set(1.15, 0.6, 0.15);
-  scene.add(coolRimLight.target);
-  scene.add(coolRimLight);
-
-  if (!isSoftwareGl) {
-    const softboxOverhead = new THREE.RectAreaLight(0xfff0d6, 5.5, 6.5, 1.8);
-    softboxOverhead.position.set(1.2, 4.8, 0.2);
-    softboxOverhead.lookAt(1.18, 0.55, 0.15);
-    scene.add(softboxOverhead);
-  }
-
-  return { scene, carRig };
+// The launch shot uses five independently moving vehicle rigs and a chase helicopter.
+export async function rollingStart(set: Set3D) {
+  const { world, scene } = set;
+  const copter = world.getObjectByName('Helicopter')!;
+  const rotor = copter.getObjectByName('MainRotor')!;
+  scene.fog = new T.FogExp2(0xc3c4c6, 0.0098);
+  const key = sun(scene, [3.6, 9.1, 6.84], 2.18, 0xfff3dd, 6);
+  scene.add(new T.HemisphereLight(0xeaf3ff, 0x93877e, 0.32));
+  sun(scene, [-7, 4, -6], 1.39, 0xe0eeff);
+  const cars = await Promise.all([
+    loadCar('Veloce-GT', false),
+    loadCar('Luce-RS'),
+    loadCar('Furia-R'),
+    loadCar('Tempesta-GT'),
+    loadCar('Tempesta-GT'),
+  ]);
+  surface(cars[4].root, 'Rosso').color.set(0x392485);
+  const poses = [
+    [0, 0, -0.042],
+    [-3.405, 1.02, -0.062],
+    [2.54, 3.49, -0.015],
+    [-6.99, 1.409, 0.01],
+    [-1.61, 8.84, -0.1],
+  ];
+  for (const car of cars) scene.add(car.root);
+  return (camera: T.PerspectiveCamera, time: number) => {
+    const d = (time * 19) % 172;
+    cars.forEach((car, i) => {
+      const [x, z, yaw] = poses[i];
+      car.root.position.set(x, 0, z - d + (i > 0 ? 0.52 * Math.sin(0.079 * d * i) : 0));
+      car.root.rotation.y = yaw;
+      car.roll(d + i * 0.38);
+    });
+    copter.position.set(-11.62, 10.89 + 0.47 * Math.sin(time), 43 - d);
+    rotor.rotation.y = time * 23.3;
+    key.position.z = 6.84 - d;
+    key.target.position.z = -d;
+    camera.position.set(
+      3.42 + 0.26 * Math.sin(time * 0.74),
+      1.032 + 0.1 * Math.sin(time),
+      -6.97 - d
+    );
+    camera.lookAt(-0.724, 0.48, 0.016 - d);
+    camera.rotateZ(-0.344 + 0.02 * Math.sin(time * 1.1));
+    camera.fov = 32.5;
+    camera.updateProjectionMatrix();
+  };
 }

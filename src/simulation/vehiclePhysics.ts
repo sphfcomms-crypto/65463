@@ -171,7 +171,7 @@ export function stepVehiclePhysics(
 
   // Aerodynamic drag & rolling resistance (standing water adds subtle puddle drag)
   const puddleDrag = surfaceFriction.hydroplaneFactor * 0.045 * Math.max(0, forwardSpeed);
-  const drag = 0.0034 * forwardSpeed * Math.abs(forwardSpeed) + 0.18 * forwardSpeed + puddleDrag;
+  const drag = 0.00086 * forwardSpeed * Math.abs(forwardSpeed) + 0.045 * forwardSpeed + puddleDrag;
   longAccel -= drag;
 
   forwardSpeed = Math.max(-16, Math.min(maxSpeedMs * 1.03, forwardSpeed + longAccel * dt));
@@ -196,18 +196,28 @@ export function stepVehiclePhysics(
   const yawResponsiveness =
     (wantsDrift ? 8.0 : 12.2) * (0.78 + 0.22 * surfaceFriction.lateralGripMultiplier);
   v.angularYawRate += (targetYawRate - v.angularYawRate) * Math.min(1, yawResponsiveness * dt);
-  v.yaw += v.angularYawRate * dt;
+  // Arcade assist carries the bend under the wheels. Steering and handbrake
+  // control the slip relative to it, so a short key press can actually change lanes.
+  const road = spline.sampleAtDistance(v.trackDistanceS);
+  const heading = Math.atan2(road.tangent.x, -road.tangent.z);
+  const offsetYaw = Math.atan2(Math.sin(heading - v.yaw), Math.cos(heading - v.yaw));
+  const centering = wantsDrift ? 2.65 : input.steer === 0 ? 6.3 : 4.1;
+  const pathSpeed = forwardSpeed / Math.max(0.72, 1 - road.curvature * v.lateralOffset);
+  const follow = v.isPlayer ? 0.89 : 0.98;
+  v.yaw += (v.angularYawRate + follow * road.curvature * pathSpeed + offsetYaw * centering) * dt;
 
   // Wet asphalt induces natural outward lateral slip during high-speed cornering & drifting
   if (wantsDrift) {
     lateralSpeed += -input.steer * forwardSpeed * 0.36 * surfaceFriction.driftEaseMultiplier * dt;
-  } else if (surfaceFriction.lateralGripMultiplier < 0.96 && Math.abs(input.steer) > 0.2 && forwardSpeed > 26) {
+  } else if (
+    surfaceFriction.lateralGripMultiplier < 0.96 &&
+    Math.abs(input.steer) > 0.2 &&
+    forwardSpeed > 26
+  ) {
     const wetSlipPush = (1 - surfaceFriction.lateralGripMultiplier) * 0.55;
     lateralSpeed += -input.steer * forwardSpeed * wetSlipPush * dt;
   }
-  const lateralDamping = wantsDrift
-    ? 2.5 * surfaceFriction.lateralGripMultiplier
-    : handlingGrip;
+  const lateralDamping = wantsDrift ? 2.5 * surfaceFriction.lateralGripMultiplier : handlingGrip;
   lateralSpeed *= Math.exp(-lateralDamping * dt);
 
   const newFwdX = Math.sin(v.yaw);
@@ -222,6 +232,17 @@ export function stepVehiclePhysics(
   v.position.z += v.velocity.z * dt;
 
   // Project onto 3D spline surface + guardrail collision response
+  const start = spline.samples[0];
+  if (
+    v.trackDistanceS < 2 &&
+    (v.position.x - start.position.x) * start.tangent.x +
+      (v.position.z - start.position.z) * start.tangent.z <
+      0
+  ) {
+    v.position.x = start.position.x + start.right.x * v.lateralOffset;
+    v.position.z = start.position.z + start.right.z * v.lateralOffset;
+    v.velocity.x = v.velocity.z = 0;
+  }
   const proj = spline.projectWorldPoint(v.position, v.trackDistanceS);
   const halfWidth = spline.roadWidth * 0.5 - 1.15;
 
@@ -237,7 +258,9 @@ export function stepVehiclePhysics(
     while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
     while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
     v.yaw += yawDiff * 0.42;
-    forwardSpeed *= 0.93;
+    const scrape = v.impactIntensity > 0.1;
+    forwardSpeed *= scrape ? 0.994 : 0.88;
+    if (scrape) v.angularYawRate *= 0.3;
     v.velocity.x = Math.sin(v.yaw) * forwardSpeed;
     v.velocity.z = -Math.cos(v.yaw) * forwardSpeed;
     v.impactIntensity = Math.min(1, Math.abs(forwardSpeed) / 42);
@@ -245,7 +268,7 @@ export function stepVehiclePhysics(
   }
 
   const roadY = proj.sample.position.y + proj.sample.right.y * clampedLat;
-  v.position.y += (roadY - v.position.y) * Math.min(1, 24 * dt);
+  v.position.y = roadY;
 
   v.trackDistanceS = Math.max(v.trackDistanceS - 18, proj.sample.s);
   v.lateralOffset = clampedLat;
@@ -279,15 +302,12 @@ export function stepVehiclePhysics(
     Math.max(0, (v.speedMs - (v.gear - 1) * gearSpan * 0.82) / (gearSpan * 1.24))
   );
   const nitroRpmKick = v.nitroActive ? 450 : 0;
-  const targetRpm = Math.min(
-    8750,
-    bandMin + localGearProgress * (8450 - bandMin) + nitroRpmKick
-  );
+  const targetRpm = Math.min(8750, bandMin + localGearProgress * (8450 - bandMin) + nitroRpmKick);
   v.rpm += (targetRpm - v.rpm) * Math.min(1, 18 * dt);
   v.rpmNormalized = Math.min(1, Math.max(0.08, (v.rpm - 1000) / 7800));
 
   // 4-wheel spin, steering, suspension compression & skid flags
-  const wheelRadius = 0.36;
+  const wheelRadius = 0.359;
   const dSpin = (forwardSpeed / wheelRadius) * dt;
   const frontLoad = 0.04 - v.pitch * 0.45;
   const rearLoad = 0.04 + v.pitch * 0.45;
@@ -319,12 +339,21 @@ export function stepVehiclePhysics(
 export function resolveVehiclePairCollision(a: VehicleState, b: VehicleState): void {
   const dx = b.position.x - a.position.x;
   const dz = b.position.z - a.position.z;
-  const dist = Math.hypot(dx, dz);
-  const minRadius = 2.45;
+  // Capsule contact in the average heading frame. Separate bumper and side
+  // clearances stop cars from passing through one another in a slipstream.
+  if (dx * dx + dz * dz > 25) return;
+  const yaw = (a.yaw + b.yaw) * 0.5;
+  const fx = Math.sin(yaw),
+    fz = -Math.cos(yaw);
+  const segment = Math.max(-2.62, Math.min(2.62, dx * fx + dz * fz));
+  const gapX = dx - fx * segment;
+  const gapZ = dz - fz * segment;
+  const dist = Math.hypot(gapX, gapZ);
+  const minRadius = 2.1;
   if (dist >= minRadius || dist < 1e-5) return;
 
-  const nx = dx / dist;
-  const nz = dz / dist;
+  const nx = gapX / dist;
+  const nz = gapZ / dist;
   const overlap = (minRadius - dist) * 0.52;
 
   a.position.x -= nx * overlap;

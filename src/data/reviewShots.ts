@@ -2,7 +2,7 @@ import { TrackId } from './tracks';
 import { UpgradeKey } from './car';
 import { TimeOfDayPreset, WeatherPreset } from '../simulation/weatherSystem';
 
-export type ScreenView = 'garage' | 'tuning' | 'events' | 'race' | 'results';
+export type ScreenView = 'grid' | 'garage' | 'tuning' | 'events' | 'race' | 'results';
 
 export interface HudTelemetrySnapshot {
   position: number;

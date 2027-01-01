@@ -51,7 +51,10 @@ export class UnifiedInputManager {
       if (code === 'KeyR') {
         this.recoverQueued = true;
       }
-      if (code === 'Enter' || code === 'Space') {
+      if (
+        (code === 'Enter' || code === 'Space') &&
+        !(document.activeElement instanceof HTMLButtonElement)
+      ) {
         this.startConfirmQueued = true;
       }
     }
@@ -148,9 +151,7 @@ export class UnifiedInputManager {
       this.keysDown.has('KeyD') || this.keysDown.has('ArrowRight') || this.touchState.right;
     const nitroKey = this.keysDown.has('Space') || this.touchState.nitro;
     const driftKey =
-      this.keysDown.has('ShiftLeft') ||
-      this.keysDown.has('ShiftRight') ||
-      this.touchState.drift;
+      this.keysDown.has('ShiftLeft') || this.keysDown.has('ShiftRight') || this.touchState.drift;
 
     let throttle = accelKey ? 1 : 0;
     let brake = brakeKey ? 1 : 0;

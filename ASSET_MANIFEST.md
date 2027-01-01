@@ -1,22 +1,25 @@
-# RUSHLINE — Asset Manifest (`ASSET_MANIFEST.md`)
+# Rushline assets
 
-## 1. Generated Visual & Texture Assets (`/src/assets/images/`)
-| Asset Purpose | Path | Resolution / Aspect | Source |
-| :--- | :--- | :--- | :--- |
-| Riviera Run Event Card Thumbnail | `/src/assets/images/thumb_riviera_run_1798801946763.jpg` | `16:9` | Generated (`generate_image`) |
-| Glacier Pass Event Card Thumbnail | `/src/assets/images/thumb_glacier_pass_1798801946776.jpg` | `16:9` | Generated (`generate_image`) |
-| Tokyo Bay Event Card Thumbnail | `/src/assets/images/thumb_tokyo_bay_1798801947702.jpg` | `16:9` | Generated (`generate_image`) |
-| Seamless Racing Asphalt Albedo Map | `/src/assets/images/tex_asphalt_road_1798801946453.jpg` | `1:1` Tileable | Generated (`generate_image`) |
+The local runtime pack is under `public/rushline`. The game fetches the selected environment and vehicles on demand. Case matters on static hosts.
 
-## 2. Procedural 3D Models & Environments (`/src/engine/`)
-- **Velaro Furia R (`carBuilder.ts`)**: 12-part sculpted `THREE.Group` supercar (`ExtrudeGeometry` beveled fuselage & wide haunches, smoked teardrop glass canopy, woven carbon splitter/skirts/diffuser/swan-neck GT wing, boomerang LED headlights, full-width crimson LED taillight, twin titanium exhausts + cyan nitro flames, and 4 articulated multi-spoke wheel/caliper/rotor assemblies).
-- **Rival Supercars (`Corsa Blu GT` & `Kurogane RS`)**: Metallic cobalt-cyan and gunmetal-gold PBR clearcoat variants.
-- **Showroom Hangar (`garageBuilder.ts`)**: Ribbed concrete portal hangar, polished epoxy concrete floor (`CanvasTexture`), warm/cool ceiling LED strips, and 3-point studio lighting.
-- **3D Sprint Circuits (`trackBuilder.ts`)**:
-  - `Riviera Run`: Viaduct piers, animated Mediterranean sea plane, limestone cliffs, coastal villas, umbrella pines, yellow/black turn chevrons.
-  - `Glacier Pass`: Alpine snow peaks, roadside snowbanks, fir groves, red avalanche poles, alpine cable-car landmark, lime/black turn chevrons.
-  - `Tokyo Bay`: Illuminated suspension bridge towers, wet dark asphalt, neon skyline buildings, orange communications tower, neon pink/cyan Ferris wheel.
+## Vehicles
 
-## 3. Typography & Audio
-- **Fonts**: `@fontsource/tomorrow` (800 Italic), `@fontsource/barlow-condensed` (800 Italic), `@fontsource/barlow` (700).
-- **Audio (`synthAudio.ts`)**: 100% procedural Web Audio V10 dual-oscillator synth, gearshift exhaust pop, filtered noise tire screech, nitro whoosh, and UI chimes.
+The four original exterior models share a coupé platform. Furia R is red, Veloce GT is yellow, Luce RS is pearl white, and Tempesta GT is blue with a wing. Each model has a detailed `cars/<model>.glb` and a lighter `cars/<model>-Road.glb`. Rendered wheels use `Steer_*` and `Spin_*` pivots. Body motion uses `Coachwork`. The paint material is `Rosso`. These assets have tinted windows and exterior details.
+
+## Environments
+
+| GLB in worlds/ | Role | Environment map in light/ |
+| --- | --- | --- |
+| Highlands | Rolling launch sequence with five vehicles and helicopter | overcast_soil_2.hdr |
+| Garage | Inspection, tuning and reflected floor | studio_small_08.hdr |
+| Riviera | 2.40 km coastal road | rooitou_park.hdr |
+| Glacier | 2.65 km Alpine course | kloppenheim_06_puresky.hdr |
+| Tokyo | 2.90 km waterfront bridge | shanghai_bund.hdr |
+
+Each circuit has a matching file in `src/data/routes`. Rows hold X, Y, Z and heading in radians at one-metre spacing. Units are metres, +Y is up, +X points right, and −Z is forward. The road is 13.8 metres wide. The marked start and finish are 16 metres from the start of the mesh and 12 metres before its end. The trackside geometry provides parallax. Distant sky and mountains use panoramas. Some foliage uses alpha cutouts.
+
+The shipping GLBs use Meshopt geometry compression and embedded WebP textures, including PBR maps. The GLTFLoader decoder comes from Three.js. The original surface maps are unnecessary at runtime. `grid.jpg` is a render from the launch stage used while loading. The three `thumb_*` images under `src/assets/images` supply event cards. No static race screenshot is used for driving.
+
+## Sources
+
+The Rushline pack contains custom models, procedural carbon fibre, grille and tyre surfaces, and generated panorama and foliage artwork. The lighting maps and environment materials use [Poly Haven CC0 assets](https://polyhaven.com/license). The original material identifiers are `asphalt_02`, `concrete_floor_02`, `concrete_wall_004`, `corrugated_iron`, `grass_path_2`, `painted_plaster_wall`, `rock_face_03`, `rock_wall_02`, `roof_tiles_14`, `snow_02` and `weathered_planks`. A source page is available at `https://polyhaven.com/a/<identifier>` for each Poly Haven asset.

@@ -1,4 +1,4 @@
-import RAPIER from '@dimforge/rapier3d-compat';
+import type RAPIER from '@dimforge/rapier3d-compat';
 import { VehicleState } from './vehiclePhysics';
 
 /**
@@ -10,12 +10,17 @@ export class RapierPhysicsBridge {
   private world: RAPIER.World | null = null;
   private bodies = new Map<string, RAPIER.RigidBody>();
   private ready = false;
+  private disposed = false;
+  private api: typeof RAPIER | null = null;
 
   async init(): Promise<boolean> {
     if (this.ready) return true;
     if (typeof window === 'undefined') return false;
     try {
+      const { default: RAPIER } = await import('@dimforge/rapier3d-compat');
       await RAPIER.init();
+      if (this.disposed) return false;
+      this.api = RAPIER;
       this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
       this.ready = true;
       return true;
@@ -30,7 +35,8 @@ export class RapierPhysicsBridge {
   }
 
   syncVehicles(vehicles: VehicleState[]): void {
-    if (!this.world) return;
+    const RAPIER = this.api;
+    if (!this.world || !RAPIER) return;
 
     for (const v of vehicles) {
       let body = this.bodies.get(v.id);
@@ -46,7 +52,7 @@ export class RapierPhysicsBridge {
         this.bodies.set(v.id, body);
       }
 
-      const halfYaw = v.yaw * 0.5;
+      const halfYaw = -v.yaw * 0.5;
       body.setNextKinematicTranslation({
         x: v.position.x,
         y: v.position.y + 0.55,
@@ -72,6 +78,7 @@ export class RapierPhysicsBridge {
   }
 
   dispose(): void {
+    this.disposed = true;
     this.reset();
     if (this.world) {
       this.world.free();

@@ -4,13 +4,13 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { savedCar, type ModelId } from './data/fleet';
 import { computeCarStats, UpgradeKey } from './data/car';
 import {
   HudTelemetrySnapshot,
   parseUrlLaunchParams,
   RaceResultsSnapshot,
   ScreenView,
-  SHARED_REVIEW_HUD,
 } from './data/reviewShots';
 import { getTrackById, TrackId } from './data/tracks';
 import { GameStore, PlayerSettings, SaveState } from './state/store';
@@ -24,6 +24,7 @@ import { UnifiedInputManager } from './input/inputManager';
 import {
   EventSelectScreen,
   GarageScreen,
+  StartingGrid,
   ResultsScreen,
   RushlineHeader,
   TuningScreen,
@@ -44,8 +45,12 @@ export default function App() {
   const [view, setView] = useState<ScreenView>(() => {
     if (launch.reviewShot) return launch.reviewShot.view;
     if (launch.autostart) return 'race';
-    return 'garage';
+    return 'grid';
   });
+
+  const [model, setModel] = useState<ModelId>(() => (isReviewMode ? 'Furia-R' : savedCar()));
+  const countdown = useRef(0);
+  const countLabel = useRef<HTMLDivElement>(null);
 
   const [selectedTrackId, setSelectedTrackId] = useState<TrackId>(() => {
     if (launch.reviewShot) return launch.reviewShot.trackId;
@@ -155,6 +160,21 @@ export default function App() {
     [launch.todOverride, launch.weatherOverride, store]
   );
 
+  const chooseCar = useCallback(
+    (id: ModelId) => {
+      engineRef.current?.selectCar(id);
+      setModel(id);
+      if (!isReviewMode) {
+        try {
+          localStorage.setItem('rushline.car', id);
+        } catch {
+          /* In-memory selection */
+        }
+      }
+    },
+    [isReviewMode]
+  );
+
   const startLiveRace = useCallback(
     (trackIdToRun: TrackId) => {
       if (document.activeElement instanceof HTMLElement) {
@@ -172,6 +192,7 @@ export default function App() {
       inputRef.current?.clearHeldInputs();
       rapierRef.current?.reset();
 
+      countdown.current = 3;
       const session = buildRaceSession(trackIdToRun);
       raceSessionRef.current = session;
       engineRef.current?.mountRaceWorld(trackIdToRun);
@@ -189,7 +210,14 @@ export default function App() {
     const container = canvasMountRef.current;
     if (!container) return;
 
-    const engine = new RushlineGraphicsEngine(container);
+    let engine: RushlineGraphicsEngine;
+    try {
+      engine = new RushlineGraphicsEngine(container, model);
+    } catch (error) {
+      console.error('WebGL startup failed', error);
+      document.body.dataset.render = 'error';
+      return;
+    }
     engineRef.current = engine;
     engine.setQuality(
       runtimeRef.current.saveState.settings.graphicsQuality,
@@ -198,7 +226,8 @@ export default function App() {
 
     const rapier = new RapierPhysicsBridge();
     rapierRef.current = rapier;
-    void rapier.init();
+    // Load Rapier with the first sprint so the launch screen can paint immediately.
+    let requestedPhysics = false;
 
     const input = new UnifiedInputManager();
     input.mount();
@@ -232,6 +261,11 @@ export default function App() {
       );
     }
 
+    const pauseIfHidden = () => {
+      if (document.hidden && runtimeRef.current.view === 'race' && !isReviewMode) setIsPaused(true);
+    };
+    document.addEventListener('visibilitychange', pauseIfHidden);
+
     let rafId = 0;
     let softTimeoutId = 0;
     let cancelled = false;
@@ -243,7 +277,9 @@ export default function App() {
       const nowMs = performance.now();
       const rawDt = (nowMs - lastTimeMs) / 1000;
       lastTimeMs = nowMs;
-      const dt = Math.min(0.05, Math.max(0.001, rawDt));
+      const dt = Math.min(0.125, Math.max(0.001, rawDt));
+      if (runtimeRef.current.view === 'race' && !runtimeRef.current.isPaused && !isReviewMode)
+        engine.pace(rawDt);
       const elapsedSec = (nowMs - bootTimeMs) / 1000;
 
       const cur = runtimeRef.current;
@@ -255,12 +291,14 @@ export default function App() {
           setIsSettingsOpen(false);
         } else if (cur.view === 'race' && !cur.isReviewMode) {
           setIsPaused((p) => !p);
-        } else if (cur.view === 'tuning') {
+        } else if (cur.view === 'garage' && !cur.isReviewMode) {
+          setView('grid');
+        } else if (cur.view === 'tuning' || cur.view === 'events') {
           setView('garage');
         }
       }
 
-      if (edges.cameraPressed && cur.view === 'race' && !cur.isPaused) {
+      if (!cur.isSettingsOpen && edges.cameraPressed && cur.view === 'race' && !cur.isPaused) {
         const nextMode = engine.cycleCameraMode();
         setCameraMode(nextMode);
       }
@@ -269,14 +307,21 @@ export default function App() {
         edges.startConfirmPressed &&
         !cur.isSettingsOpen &&
         !cur.isReviewMode &&
-        (cur.view === 'garage' || cur.view === 'events' || cur.view === 'results')
+        (cur.view === 'grid' ||
+          cur.view === 'garage' ||
+          cur.view === 'events' ||
+          cur.view === 'results')
       ) {
         // Only trigger keyboard quick-start when user is not focused on a different button
         const activeEl = document.activeElement;
         const isOtherButton =
           activeEl instanceof HTMLButtonElement && activeEl.dataset.start !== 'true';
         if (!isOtherButton) {
-          if (cur.view === 'garage') {
+          if (cur.view === 'grid') {
+            chooseCar('Veloce-GT');
+            audio.playUiClick(true);
+            startLiveRace(cur.selectedTrackId);
+          } else if (cur.view === 'garage') {
             setView('events');
           } else if (cur.view === 'events') {
             startLiveRace(cur.selectedTrackId);
@@ -291,6 +336,10 @@ export default function App() {
           // Deterministic static 3D review render for ?shot=06..08
           engine.drawActiveScene?.();
         } else {
+          if (!requestedPhysics) {
+            requestedPhysics = true;
+            void rapier.init();
+          }
           let session = raceSessionRef.current;
           if (!session) {
             session = buildRaceSession(cur.selectedTrackId);
@@ -298,7 +347,16 @@ export default function App() {
             engine.mountRaceWorld(cur.selectedTrackId);
           }
 
-          const pausedNow = cur.isPaused || cur.isSettingsOpen;
+          const frozen = cur.isPaused || cur.isSettingsOpen || !engine.ready;
+          if (!frozen && countdown.current > -1) countdown.current -= dt;
+          if (countLabel.current) {
+            const n = countdown.current;
+            countLabel.current.hidden = frozen || n < -0.52;
+            const digit = countLabel.current.firstElementChild!;
+            const label = n > 0 ? String(Math.ceil(n)) : 'GO';
+            if (digit.textContent !== label) digit.textContent = label;
+          }
+          const pausedNow = frozen || countdown.current > 0;
           const vehInput = pausedNow
             ? { throttle: 0, brake: 0, steer: 0, nitro: false, drift: false, recover: false }
             : input.sampleVehicleInput();
@@ -309,7 +367,7 @@ export default function App() {
             rapier.syncVehicles(session.allVehicles);
           }
 
-          const projections = engine.renderRaceFrame(session, pausedNow ? 0.001 : dt, elapsedSec);
+          const projections = engine.renderRaceFrame(session, pausedNow ? 0 : dt, elapsedSec);
 
           audio.updateRaceTelemetry({
             active: !pausedNow && !session.finished,
@@ -339,7 +397,10 @@ export default function App() {
 
           const ghostMode: 'off' | 'rec' | 'replay' = !session.ghostEnabled
             ? 'off'
-            : session.ghostPlayer
+            : session.ghostPlayer &&
+                (session.ghostPlayer.replay.completeRun ||
+                  session.ghostDeltaMs !== null ||
+                  session.ghostSample?.active)
               ? 'replay'
               : 'rec';
 
@@ -388,7 +449,7 @@ export default function App() {
               place: summary.place,
               isPersonalBest: rewardOutcome.isPersonalBest,
               raceTimeMs: summary.elapsedMs,
-              topSpeedKmh: Math.max(240, summary.topSpeedKmh),
+              topSpeedKmh: summary.topSpeedKmh,
               rewardCr: rewardOutcome.grantedCr,
               rewardXp: rewardOutcome.grantedXp,
               ghostSaved: rewardOutcome.ghostSaved,
@@ -430,6 +491,7 @@ export default function App() {
 
     return () => {
       cancelled = true;
+      document.removeEventListener('visibilitychange', pauseIfHidden);
       window.cancelAnimationFrame(rafId);
       window.clearTimeout(softTimeoutId);
       audio.silenceLoops();
@@ -473,19 +535,31 @@ export default function App() {
   };
 
   const shadeClass =
-    view === 'garage'
-      ? 'shade-garage'
-      : view === 'tuning'
-        ? 'shade-tuning'
-        : view === 'events'
-          ? 'shade-events'
-          : view === 'results'
-            ? 'shade-results'
-            : 'shade-hud';
+    view === 'grid'
+      ? 'shade-grid'
+      : view === 'garage'
+        ? 'shade-garage'
+        : view === 'tuning'
+          ? 'shade-tuning'
+          : view === 'events'
+            ? 'shade-events'
+            : view === 'results'
+              ? 'shade-results'
+              : 'shade-hud';
 
   const currentTrack = getTrackById(selectedTrackId);
-  const initialHudValues: HudTelemetrySnapshot =
-    launch.reviewShot?.hudValues ?? SHARED_REVIEW_HUD;
+  const initialHudValues: HudTelemetrySnapshot = launch.reviewShot?.hudValues ?? {
+    position: 3,
+    totalRacers: 3,
+    progressPct: 0,
+    nitroPct: 82,
+    elapsedMs: 0,
+    speedKmh: 0,
+    gear: 1,
+    rpmNormalized: 0.14,
+    opponentMarkers: [],
+    playerMinimapPos: currentTrack.minimapPoints[0],
+  };
 
   return (
     <div className="viewport-shell">
@@ -493,9 +567,35 @@ export default function App() {
         <span>ROTATE DEVICE TO LANDSCAPE FOR RUSHLINE</span>
       </div>
 
-      <div className="rushline-stage" role="application" aria-label="RUSHLINE 3D Arcade Racing">
+      <div
+        className="rushline-stage"
+        data-view={view}
+        role="application"
+        aria-label="RUSHLINE 3D Arcade Racing"
+      >
         {/* Isolated WebGL2 3D Viewport Layer */}
         <div ref={canvasMountRef} className="canvas-mount-layer" />
+
+        <div className="loading-strip" role="status">
+          LOADING
+        </div>
+        <div className="asset-error" role="alert">
+          <p>The 3D scene could not load. Check your connection and WebGL settings.</p>
+          <button onClick={() => window.location.reload()}>RELOAD SCENE</button>
+        </div>
+        {view === 'grid' && (
+          <StartingGrid
+            onGarage={() => {
+              audioRef.current?.playUiClick();
+              setView('garage');
+            }}
+            onRace={() => {
+              chooseCar('Veloce-GT');
+              audioRef.current?.playUiClick(true);
+              startLiveRace(selectedTrackId);
+            }}
+          />
+        )}
 
         {/* Measured Edge-Shading Contrast Scrim */}
         <div className={`shade-overlay ${shadeClass}`} />
@@ -520,6 +620,11 @@ export default function App() {
         {/* 01 · Garage Screen */}
         {view === 'garage' && (
           <GarageScreen
+            model={model}
+            onChoose={(id) => {
+              audioRef.current?.playUiClick();
+              chooseCar(id);
+            }}
             stats={carStats}
             saveState={saveState}
             inspectRear={inspectRear}
@@ -542,6 +647,7 @@ export default function App() {
         {/* 02 · Vehicle Upgrades & Tuning Screen */}
         {view === 'tuning' && (
           <TuningScreen
+            model={model}
             stats={carStats}
             upgrades={saveState.upgrades}
             credits={saveState.credits}
@@ -608,6 +714,12 @@ export default function App() {
               setCameraMode(nextMode);
             }}
           />
+        )}
+
+        {view === 'race' && !isReviewMode && (
+          <div className="starting-count" hidden ref={countLabel} aria-live="polite">
+            <strong>3</strong>
+          </div>
         )}
 
         {/* 09 · Race Results & Rewards Screen */}

@@ -20,14 +20,26 @@ function polarToCartesian(cx: number, cy: number, r: number, angleDeg: number): 
   return [cx + r * Math.cos(rad), cy + r * Math.sin(rad)];
 }
 
-function buildSweepArcPath(cx: number, cy: number, r: number, startDeg: number, endDeg: number): string {
+function buildSweepArcPath(
+  cx: number,
+  cy: number,
+  r: number,
+  startDeg: number,
+  endDeg: number
+): string {
   const [sx, sy] = polarToCartesian(cx, cy, r, startDeg);
   const [ex, ey] = polarToCartesian(cx, cy, r, endDeg);
   const largeArc = endDeg - startDeg > 180 ? 1 : 0;
   return `M ${sx.toFixed(2)} ${sy.toFixed(2)} A ${r} ${r} 0 ${largeArc} 1 ${ex.toFixed(2)} ${ey.toFixed(2)}`;
 }
 
-const FULL_TACHO_PATH = buildSweepArcPath(TACHO_CX, TACHO_CY, TACHO_R, START_DEG, START_DEG + SWEEP_DEG);
+const FULL_TACHO_PATH = buildSweepArcPath(
+  TACHO_CX,
+  TACHO_CY,
+  TACHO_R,
+  START_DEG,
+  START_DEG + SWEEP_DEG
+);
 
 export const RaceHud = forwardRef<
   RaceHudHandle,
@@ -87,7 +99,14 @@ export const RaceHud = forwardRef<
   }, [track]);
 
   const ticks = useMemo(() => {
-    const items: Array<{ x1: number; y1: number; x2: number; y2: number; redline: boolean; major: boolean }> = [];
+    const items: Array<{
+      x1: number;
+      y1: number;
+      x2: number;
+      y2: number;
+      redline: boolean;
+      major: boolean;
+    }> = [];
     const totalTicks = 48;
     for (let i = 0; i <= totalTicks; i++) {
       const deg = START_DEG + (i / totalTicks) * SWEEP_DEG;
@@ -110,8 +129,11 @@ export const RaceHud = forwardRef<
 
   // Compute initial values for deterministic SSR / first frame render
   const initSpeed = formatSpeed(initialSnapshot.speedKmh, units);
-  const initNitroWidth = Math.round((Math.max(0, Math.min(100, initialSnapshot.nitroPct)) / 100) * 508);
-  const initDashOffset = TACHO_ARC_LENGTH * (1 - Math.max(0, Math.min(1, initialSnapshot.rpmNormalized)));
+  const initNitroWidth = Math.round(
+    (Math.max(0, Math.min(100, initialSnapshot.nitroPct)) / 100) * 508
+  );
+  const initDashOffset =
+    TACHO_ARC_LENGTH * (1 - Math.max(0, Math.min(1, initialSnapshot.rpmNormalized)));
 
   // Initial minimap marker placement (42% along polyline in review mode)
   const defaultPlayerMm = useMemo(() => {
@@ -122,7 +144,10 @@ export const RaceHud = forwardRef<
         deg: initialSnapshot.playerMinimapAngleDeg ?? -15,
       };
     }
-    const midIdx = Math.min(track.minimapPoints.length - 2, Math.floor(track.minimapPoints.length * 0.44));
+    const midIdx = Math.min(
+      track.minimapPoints.length - 2,
+      Math.round((track.minimapPoints.length - 1) * 0.42)
+    );
     const p0 = track.minimapPoints[midIdx];
     const p1 = track.minimapPoints[midIdx + 1];
     return {
@@ -137,7 +162,8 @@ export const RaceHud = forwardRef<
     () => ({
       updateTelemetry(snap: HudTelemetrySnapshot) {
         if (posMainRef.current) posMainRef.current.textContent = String(snap.position);
-        if (progMainRef.current) progMainRef.current.textContent = String(Math.round(snap.progressPct));
+        if (progMainRef.current)
+          progMainRef.current.textContent = String(Math.round(snap.progressPct));
         if (nitroRectRef.current) {
           const w = Math.round((Math.max(0, Math.min(100, snap.nitroPct)) / 100) * 508);
           nitroRectRef.current.setAttribute('width', String(w));
@@ -260,13 +286,7 @@ export const RaceHud = forwardRef<
           transform={m0 ? `translate(${m0.x} ${m0.y})` : 'translate(-100 -100)'}
           visibility={m0 ? 'visible' : 'hidden'}
         >
-          <text
-            ref={marker0TextRef}
-            x="0"
-            y="-22"
-            textAnchor="middle"
-            className="hud-svg-opp-rank"
-          >
+          <text ref={marker0TextRef} x="0" y="-22" textAnchor="middle" className="hud-svg-opp-rank">
             {m0 ? m0.rank : 2}
           </text>
           <polygon points="-11,-14 11,-14 0,0" fill="#FFFFFF" />
@@ -277,23 +297,13 @@ export const RaceHud = forwardRef<
           transform={m1 ? `translate(${m1.x} ${m1.y})` : 'translate(-100 -100)'}
           visibility={m1 ? 'visible' : 'hidden'}
         >
-          <text
-            ref={marker1TextRef}
-            x="0"
-            y="-22"
-            textAnchor="middle"
-            className="hud-svg-opp-rank"
-          >
+          <text ref={marker1TextRef} x="0" y="-22" textAnchor="middle" className="hud-svg-opp-rank">
             {m1 ? m1.rank : 1}
           </text>
           <polygon points="-11,-14 11,-14 0,0" fill="#FFFFFF" />
         </g>
 
-        <g
-          ref={ghostMarkerGroupRef}
-          transform="translate(-100 -100)"
-          visibility="hidden"
-        >
+        <g ref={ghostMarkerGroupRef} transform="translate(-100 -100)" visibility="hidden">
           <text x="0" y="-20" textAnchor="middle" className="hud-svg-ghost-tag">
             GHOST
           </text>

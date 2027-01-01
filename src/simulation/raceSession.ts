@@ -76,11 +76,7 @@ export class RaceSession {
 
   constructor(track: TrackDefinition, playerStats: CarStats, options: RaceSessionOptions = {}) {
     this.track = track;
-    this.spline = new TrackSpline(
-      track.controlPoints3D,
-      track.roadWidth,
-      track.minimapPoints
-    );
+    this.spline = new TrackSpline(track.controlPoints3D, track.roadWidth, track.minimapPoints);
 
     this.weather = new DynamicWeatherController(
       track,
@@ -97,8 +93,8 @@ export class RaceSession {
       '#c91422',
       '#dafe32',
       this.spline,
-      24,
-      -2.2
+      16,
+      0
     );
 
     this.ghostRecorder = new GhostRecorder(track.id, playerStats.performanceIndex, 50);
@@ -116,13 +112,13 @@ export class RaceSession {
     // Rival 1: Apex Precision policy (early apex line, smooth corner exit, cobalt metallic)
     const rival1Vehicle = createVehicleState(
       'rival-1',
-      'CORSA BLU GT',
+      'TEMPESTA GT',
       false,
       '#1758c9',
       '#4cf6ff',
       this.spline,
-      54,
-      2.4
+      28.7,
+      2.46
     );
     const rival1Stats: CarStats = {
       ...playerStats,
@@ -135,13 +131,13 @@ export class RaceSession {
     // Rival 2: Late-Brake Booster policy (aggressive straight-line nitro bursts, gunmetal gold)
     const rival2Vehicle = createVehicleState(
       'rival-2',
-      'KUROGANE RS',
+      'LUCE RS',
       false,
       '#2c333d',
       '#ffda58',
       this.spline,
-      82,
-      -1.8
+      38,
+      -3.25
     );
     const rival2Stats: CarStats = {
       ...playerStats,
@@ -191,11 +187,7 @@ export class RaceSession {
       return null;
     }
     this.ghostRecorder.recordSample(this.elapsedMs, this.player, EMPTY_INPUT, true);
-    return this.ghostRecorder.finalize(
-      this.elapsedMs,
-      this.player.topSpeedAchievedKmh,
-      false
-    );
+    return this.ghostRecorder.finalize(this.elapsedMs, this.player.topSpeedAchievedKmh, false);
   }
 
   private computeAiInput(rival: RivalController, dt: number): VehicleInput {
@@ -231,7 +223,8 @@ export class RaceSession {
     while (yawErr > Math.PI) yawErr -= Math.PI * 2;
     while (yawErr < -Math.PI) yawErr += Math.PI * 2;
 
-    const steer = Math.max(-1, Math.min(1, yawErr * 2.35));
+    const laneError = rival.targetLane - v.lateralOffset;
+    const steer = Math.max(-1, Math.min(1, laneError * 0.166 + yawErr * 0.52));
     const absCurve = Math.abs(ahead.curvature);
 
     const leadOverPlayer = v.trackDistanceS - this.player.trackDistanceS;
@@ -272,7 +265,8 @@ export class RaceSession {
   }
 
   step(realDt: number, playerInput: VehicleInput, playerStats: CarStats): void {
-    const clampedDt = Math.min(0.05, Math.max(0, realDt));
+    const clampedDt = Math.min(0.125, Math.max(0, realDt));
+    if (this.finished) return;
     this.simAccumulator += clampedDt;
 
     // Step dynamic weather & time-of-day once per frame
@@ -344,7 +338,7 @@ export class RaceSession {
       }
 
       // Finish line detection
-      if (!this.finished && this.player.trackDistanceS >= this.spline.totalLength - 10) {
+      if (!this.finished && this.player.trackDistanceS >= this.spline.totalLength - 12) {
         this.finished = true;
         this.player.progressRatio = 1;
         this.ghostRecorder.recordSample(this.elapsedMs, this.player, stepInput, true);
@@ -357,6 +351,7 @@ export class RaceSession {
           topSpeedKmh: finalTopSpeed,
           recordedGhost,
         };
+        break;
       }
     }
 

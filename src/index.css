@@ -1861,3 +1861,124 @@ button:focus-visible {
   display: inline-block;
   transform: skewX(10deg);
 }
+
+/* The launch screen leaves the entire racing pack and helicopter clear. */
+.rushline-stage[data-view="grid"] {
+  background: #12151a url('/rushline/grid.jpg') center / cover;
+}
+body:not([data-render="ready"]) .canvas-mount-layer { visibility:hidden; }
+body[data-render="loading"] .rushline-stage:not([data-view="grid"]) {
+  background:linear-gradient(#090d10cd,#090d10cf),url('/rushline/grid.jpg') center/cover;
+}
+.shade-grid {
+  background: linear-gradient(0deg,#04060bd4,transparent 33%),
+              radial-gradient(ellipse 53% 45% at 92% 94%,#060a11a6,transparent);
+}
+.launch h1 {
+  position:absolute;
+  right:78px;
+  bottom:210px;
+  display:flex;
+  align-items:center;
+  gap:14px;
+  font:italic 800 109px/1 var(--f-display);
+  letter-spacing:-.045em;
+  text-shadow:0 6px 30px #03050890;
+  filter:drop-shadow(0 4px 0 #04070c99);
+}
+.launch .rl-brand-mark {width:152px;height:100px;}
+.launch-actions {position:absolute;right:95px;bottom:77px;display:flex;gap:32px;align-items:center;}
+.launch .rl-secondary-btn {height:99px;width:263px;background:#090d10ad;}
+.launch .rl-primary-cta-wrap {position:relative;bottom:auto;right:auto;}
+.launch .rl-secondary-btn-inner {font-size:29px;}
+.launch .rl-primary-btn {width:411px;}
+.launch .rl-primary-btn-inner {font-size:40px;}
+.fleet-selector {
+  display:flex;
+  position:absolute;
+  bottom:84px;
+  left:50%;
+  transform:translateX(-50%);
+  gap:15px;
+}
+.fleet-selector button {
+  background:#090d10a6;
+  border:2px solid #ffffff40;
+  width:85px;
+  height:54px;
+  padding:6px;
+  cursor:pointer;
+  transform:skewX(-12deg);
+}
+.fleet-selector span {
+  height:100%;
+  display:block;
+  background-image:linear-gradient(#fff7,transparent 46%,#0005);
+}
+.fleet-selector button[aria-pressed="true"] {border-color:var(--c-lime);}
+.fleet-selector button:hover {border-color:white;}
+.loading-strip,.asset-error {display:none;}
+body[data-render="loading"] .loading-strip {
+  display:block;
+  position:absolute;
+  left:0;
+  bottom:0;
+  width:100%;
+  height:6px;
+  background:#141a24;
+  z-index:88;
+  font-size:0;
+  overflow:hidden;
+}
+.loading-strip::after {
+  content:"";
+  display:block;
+  width:40%;
+  height:6px;
+  background:var(--c-lime);
+  animation:stream 1.4s linear infinite;
+}
+@keyframes stream {from{transform:translateX(-100%)}to{transform:translateX(252%)}}
+body[data-render="error"] .asset-error {
+  display:flex;
+  position:absolute;
+  inset:0;
+  z-index:120;
+  flex-direction:column;
+  gap:32px;
+  align-items:center;
+  justify-content:center;
+  font-size:32px;
+  background:#050709;
+}
+.asset-error button {background:var(--c-lime);color:var(--c-carbon);padding:18px 42px;cursor:pointer;}
+.starting-count {
+  position:absolute;
+  z-index:16;
+  inset:22% 0 auto;
+  pointer-events:none;
+  text-align:center;
+  text-shadow:0 3px 18px #080c13aa;
+}
+.starting-count strong {
+  font:italic 800 160px/1 var(--f-display);
+  color:var(--c-lime);
+  filter:drop-shadow(2px 5px 0 #0007);
+}
+.rushline-stage:has(.starting-count:not([hidden])) .hud-controls-line {
+  color: #fff;
+  font-size: 19px;
+  letter-spacing: .055em;
+  background: #050709af;
+  padding: 12px 26px;
+  bottom: 23px;
+}
+.touch-pad-btn { touch-action: none; }
+.touch-pad-btn:active { background:var(--c-lime);color:#090d10; }
+@media (pointer:coarse) {
+  .hud-controls-line {display:none;}
+  .touch-pad-btn {min-width:104px;height:101px;font-size:27px;}
+  .touch-cluster-right {bottom:325px;right:48px;}
+  .touch-cluster-left {left:52px;}
+}
+:focus-visible {outline:4px solid var(--c-cyan);outline-offset:6px;}

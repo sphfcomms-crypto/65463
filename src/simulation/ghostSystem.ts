@@ -264,6 +264,7 @@ export class GhostPlayer {
     if (playerTrackDistanceS <= firstS + 4) {
       return 0;
     }
+    if (!this.replay.completeRun && playerTrackDistanceS > lastFrame.trackDistanceS) return null;
     if (playerTrackDistanceS >= lastFrame.trackDistanceS) {
       return Math.round(playerElapsedMs - lastFrame.tMs);
     }

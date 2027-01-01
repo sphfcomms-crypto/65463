@@ -38,7 +38,7 @@ export interface StorageLike {
 }
 
 const STORAGE_KEY = 'rushline.save.v1';
-const GHOST_KEY_PREFIX = 'rushline.ghost.v1.';
+const GHOST_KEY_PREFIX = 'rushline.ghost.v2.';
 const XP_PER_LEVEL = 1000;
 
 export const DEFAULT_SAVE_STATE: SaveState = {

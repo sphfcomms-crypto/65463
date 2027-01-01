@@ -101,9 +101,27 @@ export class RaceEffectsManager {
   private spraySpawnTimer = 0;
 
   constructor() {
-    const smokeGeo = new THREE.DodecahedronGeometry(0.38, 0);
+    // A feathered, noisy opacity falloff keeps spray translucent up close.
+    const smokeGeo = new THREE.PlaneGeometry(1.38, 1.08);
+    const size = 96;
+    const pixels = new Uint8Array(size * size * 4);
+    for (let y = 0; y < size; y++)
+      for (let x = 0; x < size; x++) {
+        const radius = Math.hypot(x / size - 0.5, y / size - 0.5) * 2;
+        const turbulence =
+          0.83 +
+          0.09 * Math.sin(x * 0.23 + Math.cos(y * 0.17) * 2) +
+          0.08 * Math.sin(y * 0.53 + x * 0.27);
+        const alpha = Math.max(0, 1 - radius * radius) ** 3 * turbulence;
+        pixels.set([255, 255, 255, Math.round(255 * alpha)], (y * size + x) * 4);
+      }
+    const mist = new THREE.DataTexture(pixels, size, size);
+    mist.magFilter = mist.minFilter = THREE.LinearFilter;
+    mist.needsUpdate = true;
     this.smokeMat = new THREE.MeshBasicMaterial({
       color: 0xdbe2ec,
+      map: mist,
+      side: THREE.DoubleSide,
       transparent: true,
       opacity: 0.34,
       depthWrite: false,
@@ -172,11 +190,7 @@ export class RaceEffectsManager {
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
-    this.speedLineMesh = new THREE.InstancedMesh(
-      speedLineGeo,
-      this.speedLineMat,
-      MAX_SPEED_LINES
-    );
+    this.speedLineMesh = new THREE.InstancedMesh(speedLineGeo, this.speedLineMat, MAX_SPEED_LINES);
     this.speedLineMesh.frustumCulled = false;
     this.speedLineMesh.visible = false;
 
@@ -279,14 +293,7 @@ export class RaceEffectsManager {
     );
   }
 
-  private emitSmoke(
-    x: number,
-    y: number,
-    z: number,
-    vx: number,
-    vz: number,
-    scaleBoost = 1
-  ): void {
+  private emitSmoke(x: number, y: number, z: number, vx: number, vz: number, scaleBoost = 1): void {
     const slot = this.smokePool[this.smokeCursor];
     this.smokeCursor = (this.smokeCursor + 1) % MAX_SMOKE;
     slot.active = true;
@@ -351,7 +358,7 @@ export class RaceEffectsManager {
 
     // Blend tire smoke into cool water-mist spray on wet asphalt
     this.smokeMat.color.copy(_drySmokeColor).lerp(_wetSprayColor, wetness * 0.85);
-    this.smokeMat.opacity = 0.32 + wetness * 0.12;
+    this.smokeMat.opacity = 0.38 - wetness * 0.18;
 
     for (const v of vehicles) {
       const rearSkidding = v.wheels[2].skidding && v.speedKmh > 35;
@@ -428,8 +435,9 @@ export class RaceEffectsManager {
       const lifeRatio = s.age / s.maxAge;
       const sc = s.scale * (1 + lifeRatio * 2.1) * (1 - lifeRatio * 0.65);
       _dummy.position.set(s.x, s.y, s.z);
-      _dummy.rotation.set(s.age * 2, s.age * 1.5, 0);
-      _dummy.scale.set(sc, sc, sc);
+      _dummy.rotation.set(0, -(weather?.playerYaw ?? 0), 0.3 * Math.sin(i + s.age));
+      const visibleSize = sc * (1 - lifeRatio ** 3);
+      _dummy.scale.set(visibleSize, visibleSize, 1);
       _dummy.updateMatrix();
       this.smokeMesh.setMatrixAt(i, _dummy.matrix);
     }
@@ -483,11 +491,7 @@ export class RaceEffectsManager {
         if (d.oz > RAIN_BOX_Z * 0.5) d.oz -= RAIN_BOX_Z;
         if (d.oz < -RAIN_BOX_Z * 0.5) d.oz += RAIN_BOX_Z;
 
-        _dummy.position.set(
-          weather.focusX + d.ox,
-          weather.focusY + d.oy,
-          weather.focusZ + d.oz
-        );
+        _dummy.position.set(weather.focusX + d.ox, weather.focusY + d.oy, weather.focusZ + d.oz);
         _dummy.rotation.set(tiltX, 0, tiltZ);
         _dummy.scale.set(1, d.lengthScale * (0.85 + rainIntensity * 0.45), 1);
         _dummy.updateMatrix();

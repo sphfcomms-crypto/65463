@@ -48,7 +48,7 @@ export class TrackSpline {
   private readonly minimapTotalLen: number = 1;
 
   constructor(
-    controlPoints: Vec3Tuple[],
+    controlPoints: (Vec3Tuple & { heading?: number })[],
     roadWidth: number,
     private readonly minimapPoints: Array<[number, number]> = [],
     subdivisions = 680
@@ -57,7 +57,9 @@ export class TrackSpline {
     const rawPts: Vec3Tuple[] = [];
     const n = controlPoints.length;
 
-    for (let i = 0; i <= subdivisions; i++) {
+    const sampled = controlPoints[0]?.heading !== undefined;
+    if (sampled) rawPts.push(...controlPoints);
+    for (let i = 0; !sampled && i <= subdivisions; i++) {
       const u = (i / subdivisions) * (n - 1);
       const seg = Math.min(n - 2, Math.floor(u));
       const localT = u - seg;
@@ -78,7 +80,8 @@ export class TrackSpline {
     const worldUp: Vec3Tuple = { x: 0, y: 1, z: 0 };
 
     for (let i = 0; i < rawPts.length; i++) {
-      if (i > 0) {
+      if (sampled) accum = i;
+      else if (i > 0) {
         accum += Math.hypot(
           rawPts[i].x - rawPts[i - 1].x,
           rawPts[i].y - rawPts[i - 1].y,
@@ -93,6 +96,12 @@ export class TrackSpline {
         z: next.z - prev.z,
       });
 
+      if (sampled) {
+        const heading = controlPoints[i].heading!;
+        const horizontal = Math.sqrt(1 - tangent.y * tangent.y);
+        tangent.x = Math.sin(heading) * horizontal;
+        tangent.z = -Math.cos(heading) * horizontal;
+      }
       const prev2 = rawPts[Math.max(0, i - 4)];
       const next2 = rawPts[Math.min(rawPts.length - 1, i + 4)];
       const tBefore = normalize3({
@@ -107,8 +116,8 @@ export class TrackSpline {
       });
       const signedTurn = tBefore.x * tAfter.z - tBefore.z * tAfter.x;
       const ds = Math.max(1, Math.hypot(next2.x - prev2.x, next2.z - prev2.z));
-      const curvature = signedTurn / (ds * 0.25);
-      const bankAngle = Math.max(-0.14, Math.min(0.14, curvature * 2.4));
+      const curvature = signedTurn / (ds * (sampled ? 0.5 : 0.25));
+      const bankAngle = sampled ? 0 : Math.max(-0.14, Math.min(0.14, curvature * 2.4));
 
       const rightFlat = normalize3(cross3(tangent, worldUp));
       const cosB = Math.cos(bankAngle);
@@ -141,10 +150,12 @@ export class TrackSpline {
       let mmAccum = 0;
       this.minimapCumLengths.push(0);
       for (let i = 1; i < this.minimapPoints.length; i++) {
-        mmAccum += Math.hypot(
-          this.minimapPoints[i][0] - this.minimapPoints[i - 1][0],
-          this.minimapPoints[i][1] - this.minimapPoints[i - 1][1]
-        );
+        mmAccum += sampled
+          ? 1
+          : Math.hypot(
+              this.minimapPoints[i][0] - this.minimapPoints[i - 1][0],
+              this.minimapPoints[i][1] - this.minimapPoints[i - 1][1]
+            );
         this.minimapCumLengths.push(mmAccum);
       }
       this.minimapTotalLen = Math.max(1, mmAccum);
@@ -193,7 +204,10 @@ export class TrackSpline {
     };
   }
 
-  projectWorldPoint(pos: Vec3Tuple, hintS?: number): { sample: SplineSample; lateralOffset: number } {
+  projectWorldPoint(
+    pos: Vec3Tuple,
+    hintS?: number
+  ): { sample: SplineSample; lateralOffset: number } {
     let bestIdx = 0;
     let bestDistSq = Infinity;
 
@@ -216,7 +230,27 @@ export class TrackSpline {
       }
     }
 
-    const sample = this.samples[bestIdx];
+    // Use the nearest point on either adjoining segment. Snapping to a vertex
+    // stalls a scraping car whenever it travels less than half a metre per tick.
+    let sample = this.samples[bestIdx];
+    for (const i of [bestIdx - 1, bestIdx]) {
+      if (i < 0 || i + 1 >= this.samples.length) continue;
+      const a = this.samples[i],
+        b = this.samples[i + 1];
+      const vx = b.position.x - a.position.x,
+        vz = b.position.z - a.position.z;
+      const px = pos.x - a.position.x,
+        pz = pos.z - a.position.z;
+      const along = Math.min(
+        1,
+        Math.max(0, (px * vx + pz * vz) / Math.max(1e-8, vx * vx + vz * vz))
+      );
+      const d2 = (px - vx * along) ** 2 + (pz - vz * along) ** 2;
+      if (d2 < bestDistSq) {
+        bestDistSq = d2;
+        sample = this.sampleAtDistance(lerp(a.s, b.s, along));
+      }
+    }
     const dx = pos.x - sample.position.x;
     const dy = pos.y - sample.position.y;
     const dz = pos.z - sample.position.z;
@@ -230,10 +264,7 @@ export class TrackSpline {
     }
     const target = Math.max(0, Math.min(1, progressRatio)) * this.minimapTotalLen;
     let idx = 0;
-    while (
-      idx < this.minimapCumLengths.length - 2 &&
-      this.minimapCumLengths[idx + 1] < target
-    ) {
+    while (idx < this.minimapCumLengths.length - 2 && this.minimapCumLengths[idx + 1] < target) {
       idx++;
     }
     const d0 = this.minimapCumLengths[idx];

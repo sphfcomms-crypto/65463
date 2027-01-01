@@ -1,3 +1,4 @@
+import { fleet, variant, type ModelId } from '../data/fleet';
 import React, { useState } from 'react';
 import {
   CarStats,
@@ -82,7 +83,10 @@ export function RushlineHeader(props: {
       </nav>
 
       <div className="rl-profile-cluster">
-        <div className="rl-credits" aria-label={`Credits ${saveState.credits.toLocaleString('en-US')}`}>
+        <div
+          className="rl-credits"
+          aria-label={`Credits ${saveState.credits.toLocaleString('en-US')}`}
+        >
           <CreditCoinIcon />
           <span className="rl-cr-val">{saveState.credits.toLocaleString('en-US')} CR</span>
         </div>
@@ -92,7 +96,12 @@ export function RushlineHeader(props: {
         <div className="rl-level" aria-label={`Player Level ${saveState.level}`}>
           <TrophyIcon />
           <span className="rl-level-txt">LV {saveState.level}</span>
-          <svg className="rl-level-bar" viewBox="0 0 100 3" preserveAspectRatio="none" aria-hidden="true">
+          <svg
+            className="rl-level-bar"
+            viewBox="0 0 100 3"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          >
             <rect x="0" y="0" width="100" height="3" fill="rgba(255,255,255,0.22)" />
             <rect x="0" y="0" width={pct} height="3" fill="#DAFE32" />
           </svg>
@@ -111,7 +120,37 @@ export function RushlineHeader(props: {
   );
 }
 
+export function StartingGrid({ onGarage, onRace }: { onGarage: () => void; onRace: () => void }) {
+  return (
+    <main className="rl-screen-layer launch" aria-label="Rushline">
+      <h1>
+        <BrandChevronMark />
+        RUSHLINE
+      </h1>
+      <div className="launch-actions">
+        <button type="button" className="rl-secondary-btn" onClick={onGarage}>
+          <span className="rl-secondary-btn-inner">
+            <GarageIcon />
+            GARAGE
+          </span>
+        </button>
+        <div className="rl-primary-cta-wrap">
+          <span className="rl-cta-slash" aria-hidden="true" />
+          <button type="button" className="rl-primary-btn" onClick={onRace}>
+            <span className="rl-primary-btn-inner">
+              QUICK RACE
+              <DoubleChevronIcon />
+            </span>
+          </button>
+        </div>
+      </div>
+    </main>
+  );
+}
+
 export function GarageScreen(props: {
+  model: ModelId;
+  onChoose: (id: ModelId) => void;
   stats: CarStats;
   saveState: SaveState;
   inspectRear: boolean;
@@ -120,6 +159,7 @@ export function GarageScreen(props: {
   onGoToRace: () => void;
 }) {
   const { stats, saveState, inspectRear, onOpenTuning, onToggleViewCar, onGoToRace } = props;
+  const selected = variant(props.model);
   const speedFmt = formatSpeed(stats.topSpeedKmh, saveState.settings.units);
 
   const statRows: Array<{
@@ -168,8 +208,8 @@ export function GarageScreen(props: {
         <span className="garage-make">{VELARO_FURIA_BASE.make}</span>
       </div>
 
-      <h1 className="garage-model">
-        {VELARO_FURIA_BASE.modelPrefix} <span className="accent-r">{VELARO_FURIA_BASE.modelAccent}</span>
+      <h1 className="garage-model" style={selected.model.length > 6 ? { fontSize: 78 } : undefined}>
+        {selected.model} <span className="accent-r">{selected.grade}</span>
       </h1>
 
       <div className="garage-class-row">
@@ -215,6 +255,20 @@ export function GarageScreen(props: {
         })}
       </section>
 
+      <div className="fleet-selector" aria-label="Choose car">
+        {fleet.map((car) => (
+          <button
+            type="button"
+            key={car.id}
+            aria-label={car.model + ' ' + car.grade}
+            title={car.model + ' ' + car.grade}
+            aria-pressed={props.model === car.id}
+            onClick={() => props.onChoose(car.id)}
+          >
+            <span style={{ backgroundColor: car.paint }} />
+          </button>
+        ))}
+      </div>
       <div className="rl-secondary-group">
         <button type="button" className="rl-secondary-btn" onClick={onOpenTuning}>
           <span className="rl-secondary-btn-inner">
@@ -237,12 +291,7 @@ export function GarageScreen(props: {
 
       <div className="rl-primary-cta-wrap">
         <span className="rl-cta-slash" aria-hidden="true" />
-        <button
-          type="button"
-          className="rl-primary-btn"
-          data-start="true"
-          onClick={onGoToRace}
-        >
+        <button type="button" className="rl-primary-btn" data-start="true" onClick={onGoToRace}>
           <span className="rl-primary-btn-inner">
             <span>RACE</span>
             <DoubleChevronIcon />
@@ -254,6 +303,7 @@ export function GarageScreen(props: {
 }
 
 export function TuningScreen(props: {
+  model: ModelId;
   stats: CarStats;
   upgrades: UpgradeLevels;
   credits: number;
@@ -285,7 +335,9 @@ export function TuningScreen(props: {
           <div className="rl-class-badge">
             <span>{stats.classLetter}</span>
           </div>
-          <span className="tuning-car-name">{VELARO_FURIA_BASE.fullName}</span>
+          <span className="tuning-car-name">
+            {VELARO_FURIA_BASE.make} {variant(props.model).model} {variant(props.model).grade}
+          </span>
         </div>
 
         <h1 className="tuning-heading">TUNING</h1>
@@ -297,7 +349,9 @@ export function TuningScreen(props: {
             const isMax = stage >= spec.maxStage;
             const nextRaw = isMax ? curRaw : curRaw + spec.stepDelta;
 
-            const curDisplay = spec.isSpeedUnit ? formatSpeed(curRaw, units) : { value: curRaw, unit: '' };
+            const curDisplay = spec.isSpeedUnit
+              ? formatSpeed(curRaw, units)
+              : { value: curRaw, unit: '' };
             const nextDisplay = spec.isSpeedUnit
               ? formatSpeed(nextRaw, units)
               : { value: nextRaw, unit: '' };
@@ -319,10 +373,7 @@ export function TuningScreen(props: {
                     <div className="tuning-part-name">{spec.name}</div>
                     <div className="tuning-pips" aria-label={`Stage ${stage} of ${spec.maxStage}`}>
                       {Array.from({ length: spec.maxStage }).map((_, pIdx) => (
-                        <span
-                          key={pIdx}
-                          className={`tuning-pip ${pIdx < stage ? 'active' : ''}`}
-                        />
+                        <span key={pIdx} className={`tuning-pip ${pIdx < stage ? 'active' : ''}`} />
                       ))}
                     </div>
                   </div>
@@ -570,12 +621,7 @@ export function EventSelectScreen(props: {
 
       <div className="rl-primary-cta-wrap">
         <span className="rl-cta-slash" aria-hidden="true" />
-        <button
-          type="button"
-          className="rl-primary-btn"
-          data-start="true"
-          onClick={onStartRace}
-        >
+        <button type="button" className="rl-primary-btn" data-start="true" onClick={onStartRace}>
           <span className="rl-primary-btn-inner">
             <span>START RACE</span>
             <DoubleChevronIcon />
@@ -670,12 +716,7 @@ export function ResultsScreen(props: {
 
       <div className="rl-primary-cta-wrap left-docked">
         <span className="rl-cta-slash" aria-hidden="true" />
-        <button
-          type="button"
-          className="rl-primary-btn"
-          data-start="true"
-          onClick={onContinue}
-        >
+        <button type="button" className="rl-primary-btn" data-start="true" onClick={onContinue}>
           <span className="rl-primary-btn-inner">
             <span>CONTINUE</span>
             <DoubleChevronIcon />

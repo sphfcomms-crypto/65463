@@ -13,6 +13,7 @@ import { RaceEffectsManager } from './particleSystem';
 import { loadSet, release, type Location, type Set3D, type Sprint } from './pack';
 import { circuit } from './trackBuilder';
 import { rollingStart, showroom } from './garageBuilder';
+import { RenderBudget } from './renderBudget';
 import { FinishPass } from './finishPass';
 
 export type CameraMode = 'chase' | 'hood' | 'action';
@@ -34,12 +35,12 @@ interface Stage {
 type PreviewWeather = { weatherPreset: WeatherPreset; todPreset: TimeOfDayPreset };
 const noMarkers: RaceFrameProjections = { rivalMarkers: [], ghostMarker: null };
 
-async function assemble(id: Location, model: ModelId): Promise<Stage> {
+async function assemble(id: Location, model: ModelId, mobile: boolean): Promise<Stage> {
   const set = await loadSet(id);
   try {
-    if (id === 'grid') return { set, intro: await rollingStart(set) };
-    if (id === 'garage') return { set, garage: await showroom(set, model) };
-    return { set, sprint: await circuit(set as Sprint, model) };
+    if (id === 'grid') return { set, intro: await rollingStart(set, mobile) };
+    if (id === 'garage') return { set, garage: await showroom(set, model, mobile) };
+    return { set, sprint: await circuit(set as Sprint, model, mobile) };
   } catch (error) {
     release(set.scene);
     throw error;
@@ -50,7 +51,11 @@ export class RushlineGraphicsEngine {
   readonly renderer: T.WebGLRenderer;
   readonly camera = new T.PerspectiveCamera(52, 16 / 9, 0.19, 8000);
   readonly isSoftwareGl: boolean;
-  private post = new FinishPass();
+  readonly mobile =
+    window.matchMedia('(pointer: coarse)').matches ||
+    (navigator.maxTouchPoints > 0 && Math.min(screen.width, screen.height) <= 900);
+  private budget = new RenderBudget(this.mobile);
+  private post = new FinishPass(this.mobile);
   private effects = new RaceEffectsManager();
   private stage?: Stage;
   private requestKey = '';
@@ -72,9 +77,8 @@ export class RushlineGraphicsEngine {
   private direction = new T.Vector3();
   private projected = new T.Vector3();
   private filteredYaw = 0;
-  private speedScale = 1;
-  private slow = 0;
-  private frameCount = 0;
+  private bend = 0;
+  private thrustPan = 0;
   private queued = 0;
 
   constructor(
@@ -116,20 +120,20 @@ export class RushlineGraphicsEngine {
   };
 
   private resize = () => {
-    const fit = Math.min(innerWidth / 1920, innerHeight / 1080);
-    const screen = fit * Math.min(devicePixelRatio, 1.5);
-    const limit = { medium: 0.63, high: 0.85, ultra: 1.2 }[this.tier];
-    const scale = Math.max(0.36, Math.min(screen, limit) * this.speedScale);
-    const width = Math.round(1920 * scale);
-    this.renderer.setSize(width, Math.round((width * 9) / 16), false);
+    const width = this.budget.width(innerWidth, innerHeight, devicePixelRatio, this.tier);
+    if (this.renderer.domElement.width !== width) {
+      this.renderer.setSize(width, (width * 9) / 16, false);
+      // Static review canvases are cleared by a resize. Running races must
+      // keep stepping while the framebuffer changes size.
+      if (!this.lastSession) this.firstFrame = true;
+    }
     this.renderer.shadowMap.enabled = this.tier !== 'medium';
-    this.firstFrame = true;
   };
 
   setQuality(tier: GraphicsTier, reducedMotion: boolean) {
+    if (this.tier !== tier) this.budget.reset();
     this.tier = tier;
     this.reducedMotion = reducedMotion;
-    this.speedScale = 1;
     this.resize();
   }
 
@@ -168,7 +172,7 @@ export class RushlineGraphicsEngine {
     this.seconds = 0;
     this.lastSession = undefined;
     this.camera.clearViewOffset();
-    void assemble(id, this.car)
+    void assemble(id, this.car, this.mobile)
       .then((stage) => {
         if (token !== this.token || this.disposed) {
           release(stage.set.scene);
@@ -188,7 +192,7 @@ export class RushlineGraphicsEngine {
   private draw(stage: Stage, blur = 0) {
     if (this.lost) return;
     const { id, scene } = stage.set;
-    const samples = this.tier === 'ultra' && this.speedScale > 0.8 ? 4 : 0;
+    const samples = !this.mobile && this.tier === 'ultra' && this.budget.scale > 0.8 ? 4 : 0;
     if (this.tier === 'medium' || !this.renderer.extensions.has('EXT_color_buffer_float')) {
       this.renderer.render(scene, this.camera);
     } else {
@@ -267,7 +271,7 @@ export class RushlineGraphicsEngine {
         dt,
         time,
         instant || this.reducedMotion || this.firstFrame,
-        this.tier !== 'medium'
+        this.tier !== 'medium' && !this.mobile
       );
     } else if (stage.sprint) {
       const { path, cars, showCars, update, vista, ghost } = stage.sprint;
@@ -326,7 +330,12 @@ export class RushlineGraphicsEngine {
     return Math.abs(q.z) <= 1 && x >= 70 && x <= 1850 && y >= 123 && y < 900 ? { x, y } : null;
   }
 
-  renderRaceFrame(session: RaceSession, dt: number, elapsedSec: number): RaceFrameProjections {
+  renderRaceFrame(
+    session: RaceSession,
+    dt: number,
+    elapsedSec: number,
+    countdown = 0
+  ): RaceFrameProjections {
     const stage = this.ensure(session.track.id);
     if (!stage?.sprint || this.lost) return noMarkers;
     const { cars, ghost, showCars, update } = stage.sprint;
@@ -337,6 +346,8 @@ export class RushlineGraphicsEngine {
     if (first) {
       this.camera.clearViewOffset();
       this.filteredYaw = p.yaw;
+      this.bend = 0;
+      this.thrustPan = 0;
       this.effects.group.visible = true;
       showCars(true);
     }
@@ -363,39 +374,77 @@ export class RushlineGraphicsEngine {
       speedKmh: p.speedKmh,
       nitroActive: p.nitroActive,
       playerYaw: p.yaw,
+      slope: t.y,
+      mobile: this.mobile,
       reducedMotion: this.reducedMotion,
     });
     // Filter heading, never the entire world position. At race speed a lagging
     // camera would move many metres behind the car and shrink its silhouette.
     const cam = this.camera;
     const yaw = Math.atan2(t.x, -t.z);
-    const targetYaw = yaw + (p.yaw - yaw) * (p.drifting ? 0.22 : 0.6);
-    this.filteredYaw = T.MathUtils.damp(this.filteredYaw, targetYaw, 13, dt);
+    const slip = Math.atan2(Math.sin(p.yaw - yaw), Math.cos(p.yaw - yaw));
+    const targetYaw = yaw + slip * (p.drifting ? 0.22 : 0.6);
+    const delta = targetYaw - this.filteredYaw;
+    this.filteredYaw += Math.atan2(Math.sin(delta), Math.cos(delta)) * (1 - Math.exp(-11 * dt));
+    // Read the road ahead to open the view into a bend before the car turns.
+    const ahead = spline.sampleAtDistance(sample.s + 14 + speed * 23).tangent;
+    const turn = T.MathUtils.clamp(
+      ahead.x * sample.right.x + ahead.z * sample.right.z,
+      -0.42,
+      0.42
+    );
+    this.bend = T.MathUtils.damp(this.bend, turn * speed, 5, dt);
     this.direction.set(Math.sin(this.filteredYaw), t.y, -Math.cos(this.filteredYaw)).normalize();
     const hood = this.cameraMode === 'hood',
       action = this.cameraMode === 'action';
     const dir = hood ? this.forward : this.direction;
     const kick = this.reducedMotion ? 0 : p.nitroActive ? 4.2 : 0;
-    const fov = (hood ? 68 : action ? 57 : 50.5) + speed * 2.1 + kick;
-    cam.fov = first ? fov : T.MathUtils.damp(cam.fov, fov, 8, dt);
-    cam.position.copy(p.position).addScaledVector(dir, hood ? 0.85 : action ? -4.8 : -5.074);
-    cam.position.y += hood ? 1.27 : action ? 1.36 : 1.649;
+    const fov = (hood ? 68 : action ? 54 : 46.8) + speed * 2.8 + kick;
+    const pan = this.reducedMotion || hood ? 0 : this.bend;
+    this.thrustPan = T.MathUtils.damp(this.thrustPan, kick > 0 ? 1 : 0, 4.5, dt);
+    const offset = T.MathUtils.clamp(
+      action ? 1.72 - 2 * pan : 0.86 * this.thrustPan - 4.5 * pan,
+      -5.8 - p.lateralOffset,
+      5.8 - p.lateralOffset
+    );
+    const r = sample.right;
+    const launch =
+      !this.reducedMotion && !hood && !action && countdown > 0
+        ? T.MathUtils.smootherstep(countdown, 0.16, 3)
+        : 0;
+    cam.fov = first || launch > 0 ? fov - 12 * launch : T.MathUtils.damp(cam.fov, fov, 8, dt);
+    const distance = 5.72 + launch * 0.49;
+    const arc = launch * 2.39;
+    cam.position
+      .copy(p.position)
+      .addScaledVector(dir, hood ? 0.85 : action ? -5.42 : -Math.cos(arc) * distance)
+      .addScaledVector(r, hood ? 0 : offset + distance * Math.sin(arc));
+    cam.position.y += hood ? 1.27 : action ? 1.19 : 1.78 - 0.86 * launch;
     if (!this.reducedMotion)
       cam.position.y += Math.cos(elapsedSec * 53) * p.impactIntensity * 0.045;
-    this.focus.copy(p.position).addScaledVector(dir, hood ? 25 : action ? 5.6 : 4.7);
-    this.focus.y += hood ? 1.12 : action ? 0.25 : 0.226;
+    this.focus
+      .copy(p.position)
+      .addScaledVector(
+        dir,
+        hood ? 25 : (action ? 2.7 : 4.55) * (1 - T.MathUtils.smoothstep(launch, 0, 0.39))
+      )
+      .addScaledVector(r, action ? -0.15 : pan * 4.1 - this.thrustPan * 0.44);
+    this.focus.y += hood ? 1.12 : action ? 0.37 : 0.33 + 0.23 * launch;
     cam.lookAt(this.focus);
-    if (!this.reducedMotion && !hood) cam.rotateZ(-p.angularYawRate * (action ? 0.068 : 0.018));
+    if (!this.reducedMotion && !hood)
+      cam.rotateZ(-p.angularYawRate * (action ? 0.068 : 0.018) - 0.085 * pan - launch * 0.119);
     cam.updateProjectionMatrix();
     this.post.motion.copy(dir);
     update(
       cam,
       sample,
       env,
-      this.tier === 'ultra' && this.speedScale > 0.66,
-      this.tier === 'medium' ? 175 : 255
+      this.tier === 'ultra' && this.budget.scale > 0.74,
+      this.mobile ? 84 + 106 * this.budget.scale : this.tier === 'medium' ? 175 : 255,
+      session.elapsedMs * 0.001 - Math.max(0, countdown)
     );
-    this.draw(stage, speed * 0.48 + (p.nitroActive ? 0.39 : 0));
+    this.draw(stage, speed * 0.63 + (p.nitroActive ? 0.38 : 0));
+    if (launch > 0.08) return noMarkers;
     const rivalMarkers: ProjectedMarker[] = [];
     for (const rival of session.rivals) {
       const mark = this.project(rival.vehicle.position);
@@ -409,15 +458,7 @@ export class RushlineGraphicsEngine {
   }
 
   pace(dt: number) {
-    if (!this.ready || dt <= 0 || dt > 1 || this.tier === 'medium') return;
-    this.frameCount++;
-    if (dt > 1 / 32) this.slow++;
-    if (this.frameCount < 45) return;
-    if (this.slow > 30 && this.speedScale > 0.65) {
-      this.speedScale = Math.max(0.62, this.speedScale * 0.8);
-      this.resize();
-    }
-    this.frameCount = this.slow = 0;
+    if (this.ready && this.budget.sample(dt)) this.resize();
   }
 
   afterSoftwareDraw(cb: () => void): number {

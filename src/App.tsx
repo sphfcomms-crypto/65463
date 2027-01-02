@@ -367,7 +367,12 @@ export default function App() {
             rapier.syncVehicles(session.allVehicles);
           }
 
-          const projections = engine.renderRaceFrame(session, pausedNow ? 0 : dt, elapsedSec);
+          const projections = engine.renderRaceFrame(
+            session,
+            pausedNow ? 0 : dt,
+            elapsedSec,
+            countdown.current
+          );
 
           audio.updateRaceTelemetry({
             active: !pausedNow && !session.finished,

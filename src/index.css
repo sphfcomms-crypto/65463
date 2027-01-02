@@ -1955,7 +1955,7 @@ body[data-render="error"] .asset-error {
 .starting-count {
   position:absolute;
   z-index:16;
-  inset:22% 0 auto;
+  inset:17.5% 0 auto;
   pointer-events:none;
   text-align:center;
   text-shadow:0 3px 18px #080c13aa;
@@ -1977,7 +1977,12 @@ body[data-render="error"] .asset-error {
 .touch-pad-btn:active { background:var(--c-lime);color:#090d10; }
 @media (pointer:coarse) {
   .hud-controls-line {display:none;}
-  .touch-pad-btn {min-width:104px;height:101px;font-size:27px;}
+  .touch-pad-btn {min-width:121px;height:124px;font-size:29px; padding-inline:10px; -webkit-tap-highlight-color:transparent; user-select:none;}
+  .touch-cluster-left,.touch-cluster-right {gap:12px;}
+  .hud-utility-btn,.hud-pause-btn {min-width:98px;height:96px;touch-action:manipulation;font-size:26px;}
+  .hud-pause-btn svg {width:31px;height:31px;}
+  .touch-pad-btn {-webkit-touch-callout:none;}
+  .hud-touch-controls.live {touch-action:none;}
   .touch-cluster-right {bottom:325px;right:48px;}
   .touch-cluster-left {left:52px;}
 }

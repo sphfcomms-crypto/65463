@@ -3,9 +3,9 @@ import { loadCar } from './carBuilder';
 import { mirror, Set3D, sun, surface } from './pack';
 import type { ModelId } from '../data/fleet';
 
-export async function showroom(set: Set3D, id: ModelId) {
+export async function showroom(set: Set3D, id: ModelId, mobile: boolean) {
   const { scene, world } = set;
-  const car = await loadCar(id, false);
+  const car = await loadCar(id, mobile ? 'road' : 'show');
   scene.add(car.root);
   const floor = surface(world, 'Polished_floor');
   floor.roughness = 0.57;
@@ -51,7 +51,7 @@ export async function showroom(set: Set3D, id: ModelId) {
 }
 
 // The launch shot uses five independently moving vehicle rigs and a chase helicopter.
-export async function rollingStart(set: Set3D) {
+export async function rollingStart(set: Set3D, mobile: boolean) {
   const { world, scene } = set;
   const copter = world.getObjectByName('Helicopter')!;
   const rotor = copter.getObjectByName('MainRotor')!;
@@ -60,11 +60,11 @@ export async function rollingStart(set: Set3D) {
   scene.add(new T.HemisphereLight(0xeaf3ff, 0x93877e, 0.32));
   sun(scene, [-7, 4, -6], 1.39, 0xe0eeff);
   const cars = await Promise.all([
-    loadCar('Veloce-GT', false),
-    loadCar('Luce-RS'),
-    loadCar('Furia-R'),
-    loadCar('Tempesta-GT'),
-    loadCar('Tempesta-GT'),
+    loadCar('Veloce-GT', mobile ? 'road' : 'show'),
+    loadCar('Luce-RS', mobile ? 'pack' : 'road'),
+    loadCar('Furia-R', mobile ? 'pack' : 'road'),
+    loadCar('Tempesta-GT', mobile ? 'pack' : 'road'),
+    loadCar('Tempesta-GT', mobile ? 'pack' : 'road'),
   ]);
   surface(cars[4].root, 'Rosso').color.set(0x392485);
   const poses = [
@@ -74,6 +74,10 @@ export async function rollingStart(set: Set3D) {
     [-6.99, 1.409, 0.01],
     [-1.61, 8.84, -0.1],
   ];
+  if (mobile) {
+    key.shadow.mapSize.set(768, 768);
+    cars.forEach((car, i) => car.configureShadows(true, i !== 0));
+  }
   for (const car of cars) scene.add(car.root);
   return (camera: T.PerspectiveCamera, time: number) => {
     const d = (time * 19) % 172;

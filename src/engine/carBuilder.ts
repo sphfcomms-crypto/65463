@@ -31,42 +31,52 @@ function contactShadow(car: T.Group) {
   car.add(sh);
 }
 
-function jet(parent: T.Group, x: number, model: ModelId) {
-  const core = new T.Mesh(
-    new T.SphereGeometry(model === 'Luce-RS' ? 0.034 : 0.047, 14, 10),
-    new T.MeshBasicMaterial({
-      color: 0x46aaff,
-      transparent: true,
-      opacity: 0.47,
-      blending: T.AdditiveBlending,
-      depthWrite: false,
-    })
-  );
-  core.position.set(x, 0.358, model === 'Luce-RS' ? 2.28 : 2.318);
-  parent.add(core);
+// The flame volume is tapered in 3D, including from the side in action view.
+// A shared phase advances with wheel travel so screenshots stay deterministic.
+function jet(parent: T.Group, x: number, model: ModelId, phase: T.IUniform<number>) {
+  const radius = model === 'Luce-RS' ? 0.053 : 0.098;
+  const nozzle = model === 'Tempesta-GT' ? 2.37 : model === 'Luce-RS' ? 2.24 : 2.29;
+  const geometry = new T.CylinderGeometry(radius * 0.1, radius * 0.89, 0.84, 14, 7, true);
   const mat = new T.ShaderMaterial({
-    vertexShader: `varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-    fragmentShader: `varying vec2 v;void main(){
-   float core=max(0.,1.-abs(v.x-.5)*2.);
-   float fade=pow(core,1.9)*pow(1.-v.y,1.72);
-   gl_FragColor=vec4(mix(vec3(.04,1.36,6.2),vec3(5.,6.,6.),smoothstep(.36,.93,fade)),fade*1.2);
- }`,
+    uniforms: { phase, seed: { value: x * 23 } },
+    vertexShader: `varying vec2 v;varying float facing;uniform float phase,seed;
+    void main(){
+      v = uv;
+      vec3 pos = position;
+      pos.y = (pos.y+.42) * (.96+.14*sin(phase+seed));
+      facing=abs(dot(normalize(normalMatrix*normal), normalize((modelViewMatrix*vec4(pos,1.)).xyz)));
+      pos.xz *= 1. + .13 * sin(uv.y*24.-phase);
+      gl_Position=projectionMatrix*modelViewMatrix*vec4(pos,1.);
+    }`,
+    fragmentShader: `varying vec2 v;varying float facing;uniform float phase,seed;
+    void main(){
+      float heat = pow(1.-v.y, 1.74) * (.94+.06*cos(v.y*23.-phase+seed));
+      float alpha = heat * smoothstep(.005,.39,facing);
+      vec3 c = mix(vec3(.01,.14,2.3),vec3(.10,1.48,3.82),smoothstep(.14,.8,heat));
+      gl_FragColor=vec4(c + vec3(1.8,1.1,.4)*smoothstep(.43,.95,heat),alpha);
+    }`,
     depthWrite: false,
     transparent: true,
     blending: T.AdditiveBlending,
     side: T.DoubleSide,
+    forceSinglePass: true,
   });
-  {
-    const plane = new T.Mesh(new T.PlaneGeometry(0.267, 0.657, 2, 3), mat);
-    plane.position.set(x, 0.331, model === 'Tempesta-GT' ? 2.706 : 2.625);
-    plane.rotation.set(1.68, 0, 0);
-    plane.castShadow = false;
-    parent.add(plane);
-  }
+  const flame = new T.Mesh(geometry, mat);
+  flame.position.set(x, 0.356, nozzle);
+  flame.rotation.x = Math.PI / 2;
+  parent.add(flame);
+  // A hot interior keeps the exhaust mouth luminous from directly behind.
+  const burner = new T.Mesh(
+    new T.CircleGeometry(radius * 0.86, 16),
+    new T.MeshBasicMaterial({ color: new T.Color(2.4, 4.2, 6.3) })
+  );
+  burner.position.set(x, 0.356, nozzle + 0.006);
+  parent.add(burner);
 }
 
-export async function loadCar(id: ModelId, road = true) {
-  const group = await model('cars/' + id + (road ? '-Road' : ''));
+export async function loadCar(id: ModelId, level: 'show' | 'road' | 'pack' = 'road') {
+  const suffix = { show: '', road: '-Road', pack: '-Pack' }[level];
+  const group = await model('cars/' + id + suffix);
   return new CarRig(group, id);
 }
 
@@ -77,6 +87,22 @@ export class CarRig {
   private steering: T.Object3D[];
   private thrust = new T.Group();
   private beams = new T.Group();
+  private phase = { value: 0 };
+  private tail: T.MeshStandardMaterial[] = [];
+  braking = 0;
+
+  get boosting() {
+    return this.thrust.visible;
+  }
+
+  configureShadows(mobile: boolean, rival: boolean) {
+    this.root.traverse((o) => {
+      if (o instanceof T.Mesh && o.castShadow) {
+        o.castShadow = !mobile || !rival;
+        o.castShadow &&= /^(Rosso|Glass|Roof|Rubber|Carbon)$/.test(o.material.name);
+      }
+    });
+  }
 
   constructor(
     readonly root: T.Group,
@@ -88,10 +114,14 @@ export class CarRig {
     const ends = ['FL', 'FR', 'RL', 'RR'];
     this.wheels = ends.map((end) => root.getObjectByName('Spin_' + end)!);
     this.steering = ends.slice(0, 2).map((end) => root.getObjectByName('Steer_' + end)!);
+    root.traverse((o) => {
+      if (!(o instanceof T.Mesh)) return;
+      if (/^Tail/.test(o.material.name)) this.tail.push(o.material);
+    });
     if (ghost) return;
     contactShadow(root);
     for (const x of id === 'Luce-RS' ? [-0.633, -0.463, 0.463, 0.633] : [-0.395, 0.395])
-      jet(this.thrust, x, id);
+      jet(this.thrust, x, id, this.phase);
     const beamMaterial = new T.MeshBasicMaterial({
       transparent: true,
       blending: T.AdditiveBlending,
@@ -120,7 +150,15 @@ export class CarRig {
     this.wheels.forEach((wheel, i) => (wheel.rotation.x = -p.wheels[i].spinAngle));
     this.steering.forEach((joint, i) => (joint.rotation.y = p.wheels[i].steerAngle));
     this.thrust.visible = p.nitroActive;
+    this.phase.value = (p.trackDistanceS * 1.52) % (Math.PI * 2);
+    this.lights(Math.max(p.drifting ? 0.7 : 0, T.MathUtils.smoothstep(p.pitch, 0.008, 0.047)));
     this.beams.visible = night > 0.54;
+  }
+
+  private lights(braking: number) {
+    this.braking = braking;
+    for (const lamp of this.tail)
+      lamp.emissiveIntensity = (lamp.name === 'TailCore' ? 3.6 : 2.2) + braking * 6.8;
   }
 
   place(sample: SplineSample, lane: number, boost = false) {
@@ -130,6 +168,8 @@ export class CarRig {
     this.body.position.copy(this.centre);
     this.body.rotation.set(0, 0, 0);
     this.thrust.visible = boost;
+    this.phase.value = 0;
+    this.lights(0);
     this.beams.visible = false;
     this.roll(sample.s);
   }
@@ -149,6 +189,7 @@ export class CarRig {
     });
     group.traverse((obj) => {
       if (obj instanceof T.Mesh) {
+        obj.visible = /^(Rosso|Glass|Roof|Carbon|Rubber|Rim|Tail)$/.test(obj.material.name);
         obj.material = hologram;
         obj.castShadow = obj.receiveShadow = false;
       }

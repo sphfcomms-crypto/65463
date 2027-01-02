@@ -68,6 +68,17 @@ export const RaceHud = forwardRef<
     onCycleCamera,
   } = props;
 
+  const drivePad = (key: Parameters<typeof onTouchControl>[0]) => ({
+    onPointerDown: (event: React.PointerEvent<HTMLButtonElement>) => {
+      event.currentTarget.setPointerCapture(event.pointerId);
+      onTouchControl(key, true);
+    },
+    onPointerUp: () => onTouchControl(key, false),
+    onPointerCancel: () => onTouchControl(key, false),
+    onLostPointerCapture: () => onTouchControl(key, false),
+    onContextMenu: (event: React.MouseEvent) => event.preventDefault(),
+  });
+
   const posMainRef = useRef<HTMLSpanElement>(null);
   const progMainRef = useRef<HTMLSpanElement>(null);
   const nitroRectRef = useRef<SVGRectElement>(null);
@@ -572,9 +583,7 @@ export const RaceHud = forwardRef<
           <button
             type="button"
             className="touch-pad-btn"
-            onPointerDown={() => onTouchControl('left', true)}
-            onPointerUp={() => onTouchControl('left', false)}
-            onPointerCancel={() => onTouchControl('left', false)}
+            {...drivePad('left')}
             aria-label="Steer Left"
           >
             <span>◀</span>
@@ -582,9 +591,7 @@ export const RaceHud = forwardRef<
           <button
             type="button"
             className="touch-pad-btn"
-            onPointerDown={() => onTouchControl('right', true)}
-            onPointerUp={() => onTouchControl('right', false)}
-            onPointerCancel={() => onTouchControl('right', false)}
+            {...drivePad('right')}
             aria-label="Steer Right"
           >
             <span>▶</span>
@@ -600,42 +607,24 @@ export const RaceHud = forwardRef<
         </div>
 
         <div className="touch-cluster-right">
-          <button
-            type="button"
-            className="touch-pad-btn"
-            onPointerDown={() => onTouchControl('drift', true)}
-            onPointerUp={() => onTouchControl('drift', false)}
-            onPointerCancel={() => onTouchControl('drift', false)}
-            aria-label="Drift"
-          >
+          <button type="button" className="touch-pad-btn" {...drivePad('drift')} aria-label="Drift">
             <span>DRIFT</span>
           </button>
           <button
             type="button"
             className="touch-pad-btn accent-cyan"
-            onPointerDown={() => onTouchControl('nitro', true)}
-            onPointerUp={() => onTouchControl('nitro', false)}
-            onPointerCancel={() => onTouchControl('nitro', false)}
+            {...drivePad('nitro')}
             aria-label="Nitro Boost"
           >
             <span>NITRO</span>
           </button>
-          <button
-            type="button"
-            className="touch-pad-btn"
-            onPointerDown={() => onTouchControl('brake', true)}
-            onPointerUp={() => onTouchControl('brake', false)}
-            onPointerCancel={() => onTouchControl('brake', false)}
-            aria-label="Brake"
-          >
+          <button type="button" className="touch-pad-btn" {...drivePad('brake')} aria-label="Brake">
             <span>BRAKE</span>
           </button>
           <button
             type="button"
             className="touch-pad-btn accent-lime"
-            onPointerDown={() => onTouchControl('throttle', true)}
-            onPointerUp={() => onTouchControl('throttle', false)}
-            onPointerCancel={() => onTouchControl('throttle', false)}
+            {...drivePad('throttle')}
             aria-label="Accelerate"
           >
             <span>GAS</span>

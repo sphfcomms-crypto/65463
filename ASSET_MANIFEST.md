@@ -4,7 +4,7 @@ The local runtime pack is under `public/rushline`. The game fetches the selected
 
 ## Vehicles
 
-The four original exterior models share a coupé platform. Furia R is red, Veloce GT is yellow, Luce RS is pearl white, and Tempesta GT is blue with a wing. Each model has a detailed `cars/<model>.glb` and a lighter `cars/<model>-Road.glb`. Rendered wheels use `Steer_*` and `Spin_*` pivots. Body motion uses `Coachwork`. The paint material is `Rosso`. These assets have tinted windows and exterior details.
+The four original exterior models share a coupé platform. Furia R is red, Veloce GT is yellow, Luce RS is pearl white, and Tempesta GT is blue with a wing. Each model has a detailed `cars/<model>.glb` and a lighter `cars/<model>-Road.glb`. Rendered wheels use `Steer_*` and `Spin_*` pivots. Body motion uses `Coachwork`. The paint material is `Rosso`. These assets have tinted windows and exterior details. Desktop races use the full player model. On touch devices the player uses the Road version. Rival cars use compact `cars/<model>-Pack.glb` versions with working steering and wheel joints on touch devices.
 
 ## Environments
 
@@ -18,7 +18,7 @@ The four original exterior models share a coupé platform. Furia R is red, Veloc
 
 Each circuit has a matching file in `src/data/routes`. Rows hold X, Y, Z and heading in radians at one-metre spacing. Units are metres, +Y is up, +X points right, and −Z is forward. The road is 13.8 metres wide. The marked start and finish are 16 metres from the start of the mesh and 12 metres before its end. The trackside geometry provides parallax. Distant sky and mountains use panoramas. Some foliage uses alpha cutouts.
 
-The shipping GLBs use Meshopt geometry compression and embedded WebP textures, including PBR maps. The GLTFLoader decoder comes from Three.js. The original surface maps are unnecessary at runtime. `grid.jpg` is a render from the launch stage used while loading. The three `thumb_*` images under `src/assets/images` supply event cards. No static race screenshot is used for driving.
+The Riviera flyby uses `worlds/AirUnit.glb`, a standalone lightweight version of the Highlands helicopter with a moving rotor. The shipping GLBs use Meshopt geometry compression. Textured models include embedded WebP images and PBR maps. The GLTFLoader decoder comes from Three.js. The original surface maps are unnecessary at runtime. `grid.jpg` is a render from the launch stage used while loading. The three `thumb_*` images under `src/assets/images` supply event cards. No static race screenshot is used for driving.
 
 ## Sources
 

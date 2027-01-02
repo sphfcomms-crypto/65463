@@ -4,6 +4,15 @@ import { TrackDefinition } from '../data/tracks';
 import { formatRaceClock, formatSpeed, UnitSystem } from '../state/store';
 import { PauseBarsIcon, StatMetricIcon, StopwatchIcon } from './Icons';
 
+// Telemetry is sampled every frame but most labels change far less often.
+function updateText(node: Element, value: string) {
+  if (node.textContent !== value) node.textContent = value;
+}
+
+function updateAttr(node: Element, name: string, value: string) {
+  if (node.getAttribute(name) !== value) node.setAttribute(name, value);
+}
+
 export interface RaceHudHandle {
   updateTelemetry(snapshot: HudTelemetrySnapshot): void;
 }
@@ -172,29 +181,29 @@ export const RaceHud = forwardRef<
     ref,
     () => ({
       updateTelemetry(snap: HudTelemetrySnapshot) {
-        if (posMainRef.current) posMainRef.current.textContent = String(snap.position);
+        if (posMainRef.current) updateText(posMainRef.current, String(snap.position));
         if (progMainRef.current)
-          progMainRef.current.textContent = String(Math.round(snap.progressPct));
+          updateText(progMainRef.current, String(Math.round(snap.progressPct)));
         if (nitroRectRef.current) {
           const w = Math.round((Math.max(0, Math.min(100, snap.nitroPct)) / 100) * 508);
-          nitroRectRef.current.setAttribute('width', String(w));
+          updateAttr(nitroRectRef.current, 'width', String(w));
         }
         if (clockRef.current) {
-          clockRef.current.textContent = formatRaceClock(snap.elapsedMs);
+          updateText(clockRef.current, formatRaceClock(snap.elapsedMs));
         }
         if (gearRef.current) {
-          gearRef.current.textContent = String(snap.gear);
+          updateText(gearRef.current, String(snap.gear));
         }
         const spd = formatSpeed(snap.speedKmh, units);
         if (speedDigitsRef.current) {
-          speedDigitsRef.current.textContent = String(spd.value);
+          updateText(speedDigitsRef.current, String(spd.value));
         }
         if (speedUnitRef.current) {
-          speedUnitRef.current.textContent = spd.unit;
+          updateText(speedUnitRef.current, spd.unit);
         }
         if (tachoArcRef.current) {
           const offset = TACHO_ARC_LENGTH * (1 - Math.max(0.03, Math.min(1, snap.rpmNormalized)));
-          tachoArcRef.current.setAttribute('stroke-dashoffset', offset.toFixed(2));
+          updateAttr(tachoArcRef.current, 'stroke-dashoffset', offset.toFixed(2));
         }
 
         // Update 3D projected rival markers
@@ -207,11 +216,11 @@ export const RaceHud = forwardRef<
           const target = markerRefs[i];
           if (!target.g || !target.t) continue;
           if (m) {
-            target.g.setAttribute('visibility', 'visible');
-            target.g.setAttribute('transform', `translate(${m.x} ${m.y})`);
-            target.t.textContent = String(m.rank);
+            updateAttr(target.g, 'visibility', 'visible');
+            updateAttr(target.g, 'transform', `translate(${m.x} ${m.y})`);
+            updateText(target.t, String(m.rank));
           } else {
-            target.g.setAttribute('visibility', 'hidden');
+            updateAttr(target.g, 'visibility', 'hidden');
           }
         }
 
@@ -219,63 +228,61 @@ export const RaceHud = forwardRef<
         if (snap.playerMinimapPos && mmPlayerGroupRef.current) {
           const [px, py] = snap.playerMinimapPos;
           const deg = snap.playerMinimapAngleDeg ?? 0;
-          mmPlayerGroupRef.current.setAttribute(
-            'transform',
+          updateAttr(mmPlayerGroupRef.current, 'transform',
             `translate(${px.toFixed(1)} ${py.toFixed(1)}) rotate(${deg.toFixed(1)})`
           );
         }
         if (snap.minimapOpponents) {
           if (snap.minimapOpponents[0] && mmOpp0Ref.current) {
-            mmOpp0Ref.current.setAttribute('cx', snap.minimapOpponents[0][0].toFixed(1));
-            mmOpp0Ref.current.setAttribute('cy', snap.minimapOpponents[0][1].toFixed(1));
+            updateAttr(mmOpp0Ref.current, 'cx', snap.minimapOpponents[0][0].toFixed(1));
+            updateAttr(mmOpp0Ref.current, 'cy', snap.minimapOpponents[0][1].toFixed(1));
           }
           if (snap.minimapOpponents[1] && mmOpp1Ref.current) {
-            mmOpp1Ref.current.setAttribute('cx', snap.minimapOpponents[1][0].toFixed(1));
-            mmOpp1Ref.current.setAttribute('cy', snap.minimapOpponents[1][1].toFixed(1));
+            updateAttr(mmOpp1Ref.current, 'cx', snap.minimapOpponents[1][0].toFixed(1));
+            updateAttr(mmOpp1Ref.current, 'cy', snap.minimapOpponents[1][1].toFixed(1));
           }
         }
 
         // Update 3D projected Ghost Car marker & Minimap Ghost dot
         if (ghostMarkerGroupRef.current) {
           if (snap.ghostMarker) {
-            ghostMarkerGroupRef.current.setAttribute('visibility', 'visible');
-            ghostMarkerGroupRef.current.setAttribute(
-              'transform',
+            updateAttr(ghostMarkerGroupRef.current, 'visibility', 'visible');
+            updateAttr(ghostMarkerGroupRef.current, 'transform',
               `translate(${snap.ghostMarker.x} ${snap.ghostMarker.y})`
             );
           } else {
-            ghostMarkerGroupRef.current.setAttribute('visibility', 'hidden');
+            updateAttr(ghostMarkerGroupRef.current, 'visibility', 'hidden');
           }
         }
 
         if (mmGhostRef.current) {
           if (snap.ghostMinimapPos) {
-            mmGhostRef.current.setAttribute('visibility', 'visible');
-            mmGhostRef.current.setAttribute('cx', snap.ghostMinimapPos[0].toFixed(1));
-            mmGhostRef.current.setAttribute('cy', snap.ghostMinimapPos[1].toFixed(1));
+            updateAttr(mmGhostRef.current, 'visibility', 'visible');
+            updateAttr(mmGhostRef.current, 'cx', snap.ghostMinimapPos[0].toFixed(1));
+            updateAttr(mmGhostRef.current, 'cy', snap.ghostMinimapPos[1].toFixed(1));
           } else {
-            mmGhostRef.current.setAttribute('visibility', 'hidden');
+            updateAttr(mmGhostRef.current, 'visibility', 'hidden');
           }
         }
 
         // Update live Weather/Surface Grip & Ghost Split readouts
         if (condLabelRef.current && snap.conditionLabel) {
-          condLabelRef.current.textContent = snap.conditionLabel;
+          updateText(condLabelRef.current, snap.conditionLabel);
         }
         if (gripLabelRef.current && typeof snap.gripPct === 'number') {
-          gripLabelRef.current.textContent = `${snap.gripPct}% GRIP`;
-          gripLabelRef.current.dataset.wet = snap.gripPct < 92 ? 'true' : 'false';
+          updateText(gripLabelRef.current, `${snap.gripPct}% GRIP`);
+          updateAttr(gripLabelRef.current, 'data-wet', snap.gripPct < 92 ? 'true' : 'false');
         }
         if (ghostValRef.current && snap.ghostMode) {
           if (snap.ghostMode === 'off') {
-            ghostValRef.current.textContent = 'OFF';
-            ghostValRef.current.dataset.delta = 'neutral';
+            updateText(ghostValRef.current, 'OFF');
+            updateAttr(ghostValRef.current, 'data-delta', 'neutral');
           } else if (snap.ghostMode === 'rec') {
-            ghostValRef.current.textContent = 'REC';
-            ghostValRef.current.dataset.delta = 'rec';
+            updateText(ghostValRef.current, 'REC');
+            updateAttr(ghostValRef.current, 'data-delta', 'rec');
           } else {
-            ghostValRef.current.textContent = snap.ghostDeltaText || '0.00S';
-            ghostValRef.current.dataset.delta = snap.ghostAhead ? 'ahead' : 'behind';
+            updateText(ghostValRef.current, snap.ghostDeltaText || '0.00S');
+            updateAttr(ghostValRef.current, 'data-delta', snap.ghostAhead ? 'ahead' : 'behind');
           }
         }
       },

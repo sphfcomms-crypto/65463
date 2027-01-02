@@ -8,7 +8,7 @@ export class FinishPass {
   private target = new T.WebGLRenderTarget(1, 1, {
     type: T.HalfFloatType,
     depthTexture: new T.DepthTexture(1, 1),
-    samples: 4,
+    samples: 0,
     generateMipmaps: true,
     minFilter: T.LinearMipmapLinearFilter,
   });
@@ -17,6 +17,9 @@ export class FinishPass {
   private post = new T.ShaderMaterial({
     uniforms: {
       frame: { value: this.target.texture },
+      pixel: { value: new T.Vector2() },
+      edgeResolve: { value: 0 },
+      bloomMip: { value: 0 },
       zMap: { value: this.target.depthTexture },
       mvp: { value: new T.Matrix4() },
       world: { value: new T.Matrix4() },
@@ -33,56 +36,110 @@ export class FinishPass {
        uniform mat4 mvp,world;
        uniform sampler2D frame,zMap;
        uniform vec3 skid;
-       uniform float isRolling,blur,glow,sprint;
+       uniform float isRolling,blur,glow,sprint,edgeResolve,bloomMip;
+       uniform vec2 pixel;
        uniform vec3 sun;
        #ifdef HANDHELD
-         #define TAPS 4
+         #define TAPS 3
        #else
-         #define TAPS 12
+         #define TAPS 7
        #endif
        vec3 glowSample(float l){
-         return max(vec3(0.),textureLod(frame,v,l).rgb-.65);
+         return max(vec3(0.),textureLod(frame,v,l+bloomMip).rgb-.65);
+       }
+       float luma(vec3 c) {
+         float y = dot(c,vec3(.2126,.7152,.0722));
+         return y / (.18 + y);
+       }
+       // Resolve high-contrast stair steps along their tangent. Work in
+       // exposure-compressed luma so tiny HDR lamps don't bleed into the paint.
+       vec3 resolveEdge(vec3 centre) {
+         vec2 dx = vec2(pixel.x,0.), dy = vec2(0.,pixel.y);
+         vec3 cn = textureLod(frame,v+dy,0.).rgb;
+         vec3 cs = textureLod(frame,v-dy,0.).rgb;
+         vec3 ce = textureLod(frame,v+dx,0.).rgb;
+         vec3 cw = textureLod(frame,v-dx,0.).rgb;
+         float n = luma(cn), s = luma(cs), e = luma(ce), w = luma(cw);
+         float y = luma(centre);
+         float hi = max(y,max(max(n,s),max(e,w)));
+         float lo = min(y,min(min(n,s),min(e,w)));
+         float range = hi-lo;
+         if (range < max(.036,hi*.105)) return centre;
+
+         // Search along the strongest edge for the end of the current step.
+         // A straight stripe needs no softening. A diagonal gets fractional
+         // coverage from its neighbour across the edge, in compressed colour.
+         bool horizontal = abs(n-s) >= abs(e-w);
+         vec3 across = horizontal ? (abs(n-y)>abs(s-y) ? cn : cs)
+                                  : (abs(e-y)>abs(w-y) ? ce : cw);
+         float delta = luma(across)-y;
+         vec2 line = horizontal ? dx : dy;
+         float closeChange = horizontal ? max(abs(e-y),abs(w-y)) : max(abs(n-y),abs(s-y));
+         float coverage = .27*closeChange/range;
+         if (abs(delta)>.57*range) {
+           float a = luma(textureLod(frame,v+line*2.,0.).rgb);
+           float b = luma(textureLod(frame,v-line*2.,0.).rgb);
+           float mid = clamp(max((a-y)/delta,(b-y)/delta),0.,1.);
+           coverage += .14*mid;
+           #ifndef HANDHELD
+             float c = luma(textureLod(frame,v+line*4.,0.).rgb);
+             float d = luma(textureLod(frame,v-line*4.,0.).rgb);
+             coverage += .095*clamp(max((c-y)/delta,(d-y)/delta),0.,1.);
+           #endif
+         }
+         float weight = min(.43,coverage)*smoothstep(.036,.16,range);
+         vec3 mixed = mix(centre/(centre+.46),across/(across+.46),weight);
+         return .46*mixed/max(vec3(.002),1.-mixed);
        }
        void main(){
          float d=texture2D(zMap,v).r;
          vec4 p=world*vec4(vec3(v,d)*2.-1.,1.);
          vec3 xyz=p.xyz/p.w;
-         vec4 q=mvp*vec4(xyz+skid,1.);
-         vec2 motion=(q.xy/q.w*.5+.5-v);
+         // Project a direction, not a second world position. Avoid subtracting
+         // large coordinates and keep the blur radius bounded near the lens.
+         vec4 shift=mvp*vec4(skid,0.);
+         vec2 motion=(shift.xy-(v*2.-1.)*shift.w)*(.5*p.w/max(.1,1.+shift.w*p.w));
+         motion *= min(1., .068*inversesqrt(max(dot(motion,motion),.000001)));
          float depth = 1./p.w;
          float edgeWeight = smoothstep(.158,.446,abs(v.x-.5));
          float motionWeight = isRolling>.5 ?
             max(1.-smoothstep(.035,.13,xyz.y),smoothstep(9.5,14.,abs(xyz.x))) :
-            max(edgeWeight, smoothstep(8.4,14.,depth)*.55);
+            max(edgeWeight*.92, smoothstep(8.4,15.,depth)*.39);
          vec3 c0=textureLod(frame,v,0.).rgb;
-         #ifdef HANDHELD
-           // Suppress subpixel sparkle on bodywork when MSAA is disabled.
-           if(depth<13.) c0=mix(c0,textureLod(frame,v,1.).rgb,.21);
-         #endif
-         vec3 c=c0;
-         if(motionWeight*blur>.012 && depth<148.){
+         if(edgeResolve>.5) c0 = resolveEdge(c0);
+         // Preserve mid-frequency texture detail without sharpening the
+         // silhouette against the sky, haloing lamps or lifting road noise.
+         vec3 local = textureLod(frame,v,1.35).rgb;
+         vec3 limit = min(c0*.085,vec3(.035));
+         vec3 detail = clamp((c0-local)*.21,-limit,limit);
+         float filterWeight = 1.-smoothstep(.095,.34,abs(luma(local)-luma(c0)));
+         vec3 c = max(vec3(0.),c0 + detail*filterWeight);
+         if(motionWeight*blur>.024 && depth<125.){
+           vec3 sharp = c;
            float w=1.;
-           float jit=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
+           float jit=.25+.50*fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
            for(int i=0;i<TAPS;i++){
-             vec2 offset=((float(i)+jit)/float(TAPS)-.5)*motion*blur;
+             vec2 offset=((float(i)+jit)/float(TAPS)-.5)*motion*blur*.76;
              #ifdef HANDHELD
                c+=textureLod(frame,v+offset,.65).rgb;
                w+=1.;
              #else
-               float dz=texture2D(zMap,v+offset).x;
+               float dz=textureLod(zMap,v+offset,0.).x;
                float f=smoothstep(-.0018,0.,dz-d);
                c+=textureLod(frame,v+offset,0.).rgb*f;
                w+=f;
              #endif
            }
-           c=mix(c0,c/w,motionWeight);
+           float amount = motionWeight * smoothstep(.024,.086,motionWeight*blur)
+                * (1.-smoothstep(90.,125.,depth));
+           c=mix(sharp,c/w,amount);
          }
          #ifdef HANDHELD
            vec3 bright=glowSample(2.6)*1.18+glowSample(4.6)*1.18;
          #else
            vec3 bright=glowSample(2.)*.5+glowSample(3.)*.7+glowSample(4.)*.67+glowSample(5.)*.54;
          #endif
-         c+=glow*min(bright,vec3(4.2));
+         c+=glow*min(bright,vec3(4.0));
          float haze = smoothstep(9.,128.,depth);
          float flareAmount = 0.;
          if(sprint>.5){
@@ -137,6 +194,9 @@ export class FinishPass {
     if (this.target.width !== this.size.x || this.target.height !== this.size.y)
       this.target.setSize(this.size.x, this.size.y);
     const u = this.post.uniforms;
+    u.pixel.value.set(1 / this.size.x, 1 / this.size.y);
+    u.edgeResolve.value = samples === 0 ? 1 : 0;
+    u.bloomMip.value = T.MathUtils.clamp(Math.log2(this.size.x / 1920), -.4, 1);
     u.blur.value = blur;
     u.isRolling.value = id === 'grid' ? 1 : 0;
     u.glow.value = id === 'tokyo' ? 0.215 : 0.125;

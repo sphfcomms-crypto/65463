@@ -60,6 +60,7 @@ export class RushlineGraphicsEngine {
       ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8) <= 3
   );
   private post = new FinishPass(this.mobile);
+  private maxWidth = 3840;
   private effects = new RaceEffectsManager();
   private stage?: Stage;
   private requestKey = '';
@@ -99,6 +100,10 @@ export class RushlineGraphicsEngine {
     this.isSoftwareGl = /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(
       gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER)
     );
+    const viewport = gl.getParameter(gl.MAX_VIEWPORT_DIMS);
+    this.maxWidth = Math.min(this.isSoftwareGl ? 1280 : 3840,
+      this.renderer.capabilities.maxTextureSize, gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),
+      viewport[0], viewport[1] * 16 / 9);
     this.renderer.outputColorSpace = T.SRGBColorSpace;
     this.renderer.toneMapping = T.ACESFilmicToneMapping;
     this.renderer.shadowMap.type = T.PCFShadowMap;
@@ -124,7 +129,7 @@ export class RushlineGraphicsEngine {
   };
 
   private resize = () => {
-    const width = this.budget.width(innerWidth, innerHeight, devicePixelRatio, this.tier);
+    const width = this.budget.width(innerWidth, innerHeight, devicePixelRatio, this.tier, this.maxWidth);
     if (this.renderer.domElement.width !== width) {
       this.renderer.setSize(width, (width * 9) / 16, false);
       // Static review canvases are cleared by a resize. Running races must
@@ -196,7 +201,7 @@ export class RushlineGraphicsEngine {
   private draw(stage: Stage, blur = 0) {
     if (this.lost) return;
     const { id, scene } = stage.set;
-    const samples = !this.mobile && this.tier === 'ultra' && this.budget.scale > 0.8 ? 4 : 0;
+    const samples = this.budget.samples(this.tier, this.renderer.domElement.width);
     if (this.tier === 'medium' || this.budget.skipPost || !this.renderer.extensions.has('EXT_color_buffer_float')) {
       this.renderer.render(scene, this.camera);
     } else {
@@ -275,7 +280,7 @@ export class RushlineGraphicsEngine {
         dt,
         time,
         instant || this.reducedMotion || this.firstFrame,
-        this.tier !== 'medium' && !this.mobile
+        this.tier !== 'medium' && !this.mobile && !this.budget.economical
       );
     } else if (stage.sprint) {
       const { path, cars, showCars, update, vista, ghost } = stage.sprint;
@@ -295,7 +300,7 @@ export class RushlineGraphicsEngine {
         cam.rotateZ(-0.11);
         cam.fov = 31;
         cam.setViewOffset(1920, 1080, -294, -25, 1920, 1080);
-        update(cam, point, undefined, this.tier !== 'medium');
+        update(cam, point, undefined, this.tier !== 'medium' && !this.budget.economical);
         this.post.motion.copy(t);
         blur = 0.55;
       } else {
@@ -346,7 +351,9 @@ export class RushlineGraphicsEngine {
     const stage = this.ensure(session.track.id);
     if (!stage?.sprint || this.lost) return noMarkers;
     const { cars, ghost, showCars, update } = stage.sprint;
-    const { player: p, weatherState: env, spline } = session;
+    const { weatherState: env, spline } = session;
+    const { vehicles } = session.motion;
+    const p = vehicles[0];
     const sample = spline.sampleAtDistance(p.trackDistanceS);
     const first = this.lastSession !== session;
     this.lastSession = session;
@@ -358,19 +365,15 @@ export class RushlineGraphicsEngine {
       this.effects.group.visible = true;
       showCars(true);
     }
-    session.allVehicles.forEach((vehicle, i) => {
-      cars[i].pose(
-        vehicle,
-        spline.sampleAtDistance(vehicle.trackDistanceS),
-        env.nightLightsIntensity
-      );
+    vehicles.forEach((vehicle, i) => {
+      cars[i].pose(vehicle, i === 0 ? sample : spline.sampleAtDistance(vehicle.trackDistanceS));
     });
     const g = session.ghostSample;
     ghost(g, p, g ? spline.sampleAtDistance(g.trackDistanceS) : undefined);
     const t = sample.tangent;
     const speed = Math.min(p.speedKmh / 350, 1);
     this.forward.set(Math.sin(p.yaw), t.y, -Math.cos(p.yaw)).normalize();
-    this.effects.update(dt, session.allVehicles, {
+    this.effects.update(dt, vehicles, {
       rainIntensity: env.rainIntensity,
       surfaceWetness: env.surfaceWetness,
       focusX: p.position.x + this.forward.x * 7,
@@ -449,15 +452,16 @@ export class RushlineGraphicsEngine {
       this.tier === 'ultra' && !this.budget.economical && this.renderer.extensions.has('EXT_color_buffer_float'),
       this.mobile ? 100 + 150 * this.budget.scale :
         this.tier === 'medium' || this.budget.economical ? 256 : 365,
-      session.elapsedMs * 0.001 - Math.max(0, countdown)
+      session.visualMs * 0.001 - Math.max(0, countdown)
     );
     this.draw(stage, speed * 0.63 + (p.nitroActive ? 0.38 : 0));
     if (launch > 0.08) return noMarkers;
     const rivalMarkers: ProjectedMarker[] = [];
-    for (const rival of session.rivals) {
-      if (rival.vehicle.trackDistanceS >= spline.totalLength) continue;
-      const mark = this.project(rival.vehicle.position);
-      if (mark) rivalMarkers.push({ ...mark, rank: session.getVehicleRank(rival.vehicle.id) });
+    for (let i = 1; i < vehicles.length; i++) {
+      const rival = vehicles[i];
+      if (rival.trackDistanceS >= spline.totalLength) continue;
+      const mark = this.project(rival.position);
+      if (mark) rivalMarkers.push({ ...mark, rank: session.getVehicleRank(rival.id) });
     }
     const ghostMarker =
       g?.active && Math.abs(g.trackDistanceS - p.trackDistanceS) > 3

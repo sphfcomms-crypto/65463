@@ -37,6 +37,42 @@ function batchScenery(root: T.Object3D) {
   }
 }
 
+// Each GLB sector is quantized in a different local frame. Restore the
+// continuous driving surface from its UV station and the same spline the
+// wheels follow. This also gives adjacent sectors matching specular normals.
+function alignAsphalt(mesh: T.Mesh, path: TrackSpline) {
+  const geometry = mesh.geometry;
+  const { uv, normal, tangent } = geometry.attributes;
+  const position = new T.BufferAttribute(new Float32Array(uv.count * 3), 3);
+  const toLocal = mesh.matrixWorld.clone().invert();
+  const vertex = new T.Vector3();
+  const axis = new T.Vector3();
+  const rows = new Map<number, SplineSample>();
+  for (let i = 0; i < uv.count; i++) {
+    const s = Math.round(-uv.getY(i) * 4600) / 1000;
+    const lateral = uv.getX(i) * 4.6;
+    if (s < 0 || s > path.totalLength) {
+      // Preserve the authored runoffs beyond the racing line.
+      vertex.fromBufferAttribute(geometry.attributes.position, i);
+    } else {
+      let sample = rows.get(s);
+      if (!sample) {
+        sample = path.sampleAtDistance(s);
+        rows.set(s, sample);
+      }
+      vertex.copy(sample.position).addScaledVector(sample.right, lateral).applyMatrix4(toLocal);
+      axis.copy(sample.up).transformDirection(toLocal);
+      normal.setXYZ(i, axis.x, axis.y, axis.z);
+      axis.copy(sample.right).transformDirection(toLocal);
+      tangent.setXYZ(i, axis.x, axis.y, axis.z);
+    }
+    position.setXYZ(i, vertex.x, vertex.y, vertex.z);
+  }
+  geometry.setAttribute('position', position);
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+}
+
 export async function circuit(set: Sprint, id: ModelId, mobile: boolean) {
   const { scene, sky, world } = set;
   const info = getTrackById(set.id);
@@ -99,7 +135,7 @@ export async function circuit(set: Sprint, id: ModelId, mobile: boolean) {
   // Capture before opaque surfaces, then sample on the actual pavement.
   // A separate flat plane would intersect the road at dips and crests.
   const puddle = mobile ? undefined : new Reflector(new T.PlaneGeometry(1, 1), {
-    textureWidth: 832, textureHeight: 468, clipBias: .0004, multisample: 0,
+    textureWidth: 1056, textureHeight: 594, clipBias: .0004, multisample: 0,
   });
   if (puddle) {
     puddle.frustumCulled = false;
@@ -129,8 +165,10 @@ export async function circuit(set: Sprint, id: ModelId, mobile: boolean) {
       if (mat.map) mat.map.anisotropy = mat === asphalt ? 4 : 2;
     }
     if (mat === asphalt) {
+      alignAsphalt(o, path);
       o.castShadow = false;
-      if (asphalt.normalMap) asphalt.normalMap.anisotropy = mobile ? 2 : 4;
+      if (asphalt.map) asphalt.map.anisotropy = mobile ? 4 : 12;
+      if (asphalt.normalMap) asphalt.normalMap.anisotropy = mobile ? 2 : 8;
     }
     if (finishes.has(mat)) return;
     finishes.add(mat);
@@ -189,6 +227,12 @@ export async function circuit(set: Sprint, id: ModelId, mobile: boolean) {
     return neon || wet > 0.19;
   };
   const sunlight = new T.Vector3(-38, 27, -46);
+  // Keep shadow texels fixed in world space while the light follows the car.
+  const shadowRight = new T.Vector3().crossVectors(key.up, sunlight).normalize();
+  const shadowUp = new T.Vector3().crossVectors(sunlight, shadowRight).normalize();
+  const shadowCamera = key.shadow.camera;
+  const texelX = (shadowCamera.right - shadowCamera.left) / key.shadow.mapSize.x;
+  const texelY = (shadowCamera.top - shadowCamera.bottom) / key.shadow.mapSize.y;
   function update(
     camera: T.PerspectiveCamera,
     point: SplineSample,
@@ -200,8 +244,11 @@ export async function circuit(set: Sprint, id: ModelId, mobile: boolean) {
     const { s, position: p, tangent: t } = point;
     sky.position.copy(camera.position);
     const ahead = path.sampleAtDistance(s + 16).position;
-    key.target.position.copy(ahead);
-    key.position.copy(ahead).add(sunlight);
+    const sx = shadowRight.dot(ahead), sy = shadowUp.dot(ahead);
+    key.target.position.copy(ahead)
+      .addScaledVector(shadowRight, Math.round(sx / texelX) * texelX - sx)
+      .addScaledVector(shadowUp, Math.round(sy / texelY) * texelY - sy);
+    key.position.copy(key.target.position).add(sunlight);
     // Cull whole groups only after their far fade. Trees keep their trunks
     // and houses retain windows, shutters and balconies at the same distance.
     for (const { child, bounds } of volumes) {
@@ -226,7 +273,7 @@ export async function circuit(set: Sprint, id: ModelId, mobile: boolean) {
     }
     const reflective = weather(env) && reflect && !!puddle;
     atmosphere.update(far, env?.rainIntensity ?? 0, env?.nightLightsIntensity ?? 0, seconds);
-    roadLighting(cars[0], env?.surfaceWetness ?? 0, reflective);
+    roadLighting(cars, env?.surfaceWetness ?? 0, reflective, env?.nightLightsIntensity ?? (neon ? 1 : 0));
     if (puddle) puddle.visible = reflective;
     if (puddle?.visible) {
       puddle.position.set(p.x, p.y + 0.007, p.z);

@@ -142,7 +142,7 @@ export function SettingsModal(props: {
           <div className="rl-setting-row">
             <span className="rl-setting-lbl">GRAPHICS QUALITY</span>
             <button type="button" className="rl-toggle-pill" onClick={cycleQuality}>
-              <span>{settings.graphicsQuality.toUpperCase()}</span>
+              <span>{settings.graphicsQuality === 'ultra' ? 'ULTRA HD' : settings.graphicsQuality.toUpperCase()}</span>
             </button>
           </div>
 

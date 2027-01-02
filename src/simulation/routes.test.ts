@@ -88,3 +88,34 @@ test('bumper contact separates cars while overtaking side by side stays possible
   resolveVehiclePairCollision(a, b);
   assert.equal(b.position.x, 2.25);
 });
+
+test('144 Hz display moves between physics ticks while scoring uses the fixed clock', () => {
+  const race = new RaceSession(TRACKS[0], stock);
+  const shown = race.motion.vehicles[0];
+  assert.notEqual(shown.position, race.player.position);
+  assert.notEqual(shown.wheels[0], race.player.wheels[0]);
+  let extraFrames = 0;
+  for (let i = 1; i <= 288; i++) {
+    const before = shown.trackDistanceS;
+    const physicsTime = race.elapsedMs;
+    race.step(1 / 144, gas, stock);
+    if (i < 80) continue;
+    assert.ok(shown.trackDistanceS > before);
+    assert.ok(shown.trackDistanceS <= race.player.trackDistanceS);
+    assert.ok(Math.abs(race.visualMs - (i / 144 - 1 / 120) * 1000) < 1e-6);
+    if (physicsTime === race.elapsedMs) extraFrames++;
+  }
+  assert.ok(extraFrames > 30);
+});
+
+test('a recovery between ticks snaps straight to the centre without a sweep', () => {
+  const race = new RaceSession(TRACKS[0], stock);
+  race.player.lateralOffset = 4;
+  race.step(1 / 240, { ...gas, recover: true }, stock);
+  assert.equal(race.player.speedMs, 0);
+  race.step(1 / 240, gas, stock);
+  assert.ok(race.player.speedMs > 20);
+  assert.equal(race.player.lateralOffset, 0);
+  assert.deepEqual(race.motion.vehicles[0].position, race.player.position);
+  assert.equal(race.motion.vehicles[0].lateralOffset, 0);
+});

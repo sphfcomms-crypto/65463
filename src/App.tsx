@@ -291,14 +291,15 @@ export default function App() {
     const bootTimeMs = lastTimeMs;
     let lastBackdrop = -Infinity;
 
-    const tick = () => {
+    // The display clock stays evenly spaced when the browser spends a few
+    // extra milliseconds dispatching other callbacks before our frame.
+    const tick = (nowMs = performance.now()) => {
       if (cancelled) return;
-      const nowMs = performance.now();
       const rawDt = (nowMs - lastTimeMs) / 1000;
       lastTimeMs = nowMs;
       const dt = Math.min(0.125, Math.max(0.001, rawDt));
       const cur = runtimeRef.current;
-      if (cur.view === 'race' && !cur.isPaused && cur.hands !== 'setup' && !isReviewMode)
+      if (!cur.isPaused && !cur.isSettingsOpen && cur.hands !== 'setup' && !isReviewMode)
         engine.pace(rawDt);
       const elapsedSec = (nowMs - bootTimeMs) / 1000;
 

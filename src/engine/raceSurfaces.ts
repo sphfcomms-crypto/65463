@@ -74,6 +74,8 @@ export function paveRoad(mat: T.MeshStandardMaterial, city: boolean, length: num
   const origin = new T.Vector2();
   const right = new T.Vector2();
   const surface = new T.Vector4();
+  const headlights = [new T.Vector4(), new T.Vector4(), new T.Vector4()];
+  const beamPower = { value: 0 };
   const define = probe ? '#define ROAD_PROBE\n' : '';
   mat.customProgramCacheKey = () => 'road-paint-' + Boolean(probe);
   mat.onBeforeCompile = (shader) => {
@@ -84,6 +86,8 @@ export function paveRoad(mat: T.MeshStandardMaterial, city: boolean, length: num
       roadCar: { value: origin },
       roadRight: { value: right },
       wetLight: { value: surface },
+      beamPose: { value: headlights },
+      beamPower,
       cityRoad: { value: city ? 1 : 0 },
     });
     shader.vertexShader = define +
@@ -104,6 +108,19 @@ export function paveRoad(mat: T.MeshStandardMaterial, city: boolean, length: num
       #endif
       uniform vec2 roadCar, roadRight;
       uniform vec4 wetLight;
+      uniform vec4 beamPose[3];
+      uniform float beamPower;
+      // A pair of soft cutoffs, evaluated directly on the road. No transparent
+      // cone silhouettes and no additional shadow passes or per-car lights.
+      float headlightsAt(vec2 at, vec4 pose) {
+        vec2 d = at-pose.xy;
+        float z = dot(d,pose.zw)-2.;
+        float side = abs(dot(d,vec2(-pose.w,pose.z)));
+        float ramp = smoothstep(.06,2.45,z) * (1.-smoothstep(5.,24.,z));
+        float width = .38 + .22*max(z,0.);
+        float x = (side-.68)/width;
+        return ramp / (1. + 1.43*x*x + .018*z*z);
+      }
       varying vec2 roadXZ;
     ` + shader.fragmentShader.replace('#include <roughnessmap_fragment>', `
       #include <roughnessmap_fragment>
@@ -154,6 +171,12 @@ export function paveRoad(mat: T.MeshStandardMaterial, city: boolean, length: num
       float grazing = pow(1.-clamp(dot(normalize(vViewPosition),normal),0.,1.),3.);
       float splash = (.36+.85*pools) * (1.-.35*rubber);
       outgoingLight += bulbs * splash * (.16+wet*.85);
+      if (beamPower > .001) {
+        float beams = headlightsAt(roadXZ,beamPose[0]) + headlightsAt(roadXZ,beamPose[1])
+                    + headlightsAt(roadXZ,beamPose[2]);
+        vec3 response = diffuseColor.rgb*1.25 + vec3(.021+.043*grit);
+        outgoingLight += vec3(.76,.86,1.)*response*beams*beamPower;
+      }
       // Phones use a single-pass fallback for the sky and rail lights.
       vec3 skySheen = mix(vec3(.13,.16,.19),vec3(.055,.064,.15),cityRoad);
       float rail = 1. - smoothstep(.12,2.35,abs(across-5.72));
@@ -177,7 +200,13 @@ export function paveRoad(mat: T.MeshStandardMaterial, city: boolean, length: num
       #include <opaque_fragment>
     `);
   };
-  return (car: CarRig, wet: number, mirror: boolean) => {
+  return (cars: CarRig[], wet: number, mirror: boolean, night: number) => {
+    const car = cars[0];
+    beamPower.value = T.MathUtils.smoothstep(night, .32, .87) * (city ? 1.46 : 1.14);
+    for (let i = 0; i < headlights.length; i++) {
+      const { position, rotation, visible } = cars[i].root;
+      headlights[i].set(visible ? position.x : 1e4, position.z, -Math.sin(rotation.y), -Math.cos(rotation.y));
+    }
     if (!mirror) reflected.value = null;
     origin.set(car.root.position.x, car.root.position.z);
     const yaw = -car.root.rotation.y;

@@ -1,3 +1,4 @@
+import { VisualMotion } from './visualMotion';
 import { CarStats } from '../data/car';
 import { TrackDefinition } from '../data/tracks';
 import { GhostPlayer, GhostPoseSample, GhostRecorder, GhostReplayData } from './ghostSystem';
@@ -86,6 +87,9 @@ export class RaceSession {
   readonly player: VehicleState;
   readonly rivals: RivalController[];
   readonly allVehicles: VehicleState[];
+  readonly motion: VisualMotion;
+  visualMs = 0;
+  private recoverPending = false;
   readonly weather: DynamicWeatherController;
   readonly ghostRecorder: GhostRecorder;
   readonly ghostPlayer: GhostPlayer | null;
@@ -195,6 +199,7 @@ export class RaceSession {
     ];
 
     this.allVehicles = [this.player, rival1Vehicle, rival2Vehicle];
+    this.motion = new VisualMotion(this.allVehicles);
   }
 
   setGhostEnabled(enabled: boolean): void {
@@ -302,10 +307,12 @@ export class RaceSession {
     // Step dynamic weather & time-of-day once per frame
     this.weatherState = this.weather.step(clampedDt, this.player.progressRatio);
 
-    let consumeRecover = playerInput.recover;
+    // A 144 Hz display can submit a frame without a 120 Hz physics tick.
+    this.recoverPending ||= playerInput.recover;
 
     while (this.simAccumulator >= this.fixedDt) {
       this.simAccumulator -= this.fixedDt;
+      if (this.simAccumulator < this.fixedDt) this.motion.capture();
 
       if (!this.finished) {
         this.elapsedMs += this.fixedDt * 1000;
@@ -313,8 +320,8 @@ export class RaceSession {
 
       const stepInput: VehicleInput = this.finished
         ? { ...EMPTY_INPUT, brake: 0.35 }
-        : { ...playerInput, recover: consumeRecover };
-      consumeRecover = false;
+        : { ...playerInput, recover: this.recoverPending };
+      this.recoverPending = false;
 
       const playerFriction = computeSurfaceFriction(
         this.weatherState.surfaceWetness,
@@ -356,6 +363,9 @@ export class RaceSession {
       resolveVehiclePairCollision(this.player, this.rivals[1].vehicle);
       resolveVehiclePairCollision(this.rivals[0].vehicle, this.rivals[1].vehicle);
 
+      // Recover snaps onto the road. Do not draw a sweep across lanes.
+      if (stepInput.recover) this.motion.capture();
+
       // Record player pose & inputs at 20 Hz while racing
       if (!this.finished) {
         this.ghostRecorder.recordSample(this.elapsedMs, this.player, stepInput, false);
@@ -389,9 +399,13 @@ export class RaceSession {
       }
     }
 
-    // Update ghost playback pose & split delta for current elapsedMs
+    const alpha = this.finished ? 1 : this.simAccumulator / this.fixedDt;
+    this.motion.interpolate(alpha);
+    this.visualMs = Math.max(0, this.elapsedMs - (1 - alpha) * this.fixedDt * 1000);
+
+    // Ghost pose follows the display clock. Scores and splits use simulation time.
     if (this.ghostPlayer && this.ghostEnabled) {
-      this.ghostSample = this.ghostPlayer.sampleAtTime(this.elapsedMs);
+      this.ghostSample = this.ghostPlayer.sampleAtTime(this.visualMs);
       this.ghostDeltaMs = this.ghostPlayer.computeSplitDeltaMs(
         this.player.trackDistanceS,
         this.elapsedMs

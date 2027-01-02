@@ -86,7 +86,6 @@ export class CarRig {
   private wheels: T.Object3D[];
   private steering: T.Object3D[];
   private thrust = new T.Group();
-  private beams = new T.Group();
   private phase = { value: 0 };
   private tail: T.MeshStandardMaterial[] = [];
   braking = 0;
@@ -122,27 +121,12 @@ export class CarRig {
     contactShadow(root);
     for (const x of id === 'Luce-RS' ? [-0.633, -0.463, 0.463, 0.633] : [-0.395, 0.395])
       jet(this.thrust, x, id, this.phase);
-    const beamMaterial = new T.MeshBasicMaterial({
-      transparent: true,
-      blending: T.AdditiveBlending,
-      opacity: 0.056,
-      depthWrite: false,
-      color: 0xbae6ff,
-    });
-    for (const sign of [-1, 1]) {
-      const glow = new T.Mesh(new T.ConeGeometry(0.84, 6, 20, 1, true), beamMaterial);
-      glow.position.set(sign * 0.75, 0.37, -5.12);
-      glow.rotation.x = Math.PI / 2;
-      glow.scale.y = 1;
-      glow.scale.z = 0.24;
-      this.beams.add(glow);
-    }
-    this.thrust.visible = this.beams.visible = false;
-    root.add(this.thrust, this.beams);
+    this.thrust.visible = false;
+    root.add(this.thrust);
   }
 
   // Keep tyre contact on the road. Only the sprung mass rolls and pitches.
-  pose(p: VehicleState, sample: SplineSample, night: number) {
+  pose(p: VehicleState, sample: SplineSample) {
     this.root.position.set(p.position.x, p.position.y + 0.014, p.position.z);
     this.root.rotation.set(Math.asin(sample.tangent.y), -p.yaw, 0, 'YXZ');
     this.body.rotation.set(-p.pitch * 0.48, 0, p.roll * 0.48);
@@ -152,7 +136,6 @@ export class CarRig {
     this.thrust.visible = p.nitroActive;
     this.phase.value = (p.trackDistanceS * 1.52) % (Math.PI * 2);
     this.lights(Math.max(p.drifting ? 0.7 : 0, T.MathUtils.smoothstep(p.pitch, 0.008, 0.047)));
-    this.beams.visible = night > 0.54;
   }
 
   private lights(braking: number) {
@@ -170,7 +153,6 @@ export class CarRig {
     this.thrust.visible = boost;
     this.phase.value = 0;
     this.lights(0);
-    this.beams.visible = false;
     this.roll(sample.s);
   }
 

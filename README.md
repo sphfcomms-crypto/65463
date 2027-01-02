@@ -20,7 +20,9 @@ Use a current desktop browser with WebGL 2 and hardware acceleration. On phones,
 | Esc or P | Pause or resume |
 | Enter on the opening screen | Quick Race |
 
-A gamepad and landscape touch controls are also supported. The garage shares upgrades across the four variants. Progress is stored locally for each browser origin. A different hostname or port has a separate save. For a less demanding render choose **Settings → Graphics → Medium**.
+A gamepad and landscape touch controls are also supported. The garage shares upgrades across the four variants. Progress is stored locally for each browser origin. A different hostname or port has a separate save.
+
+**Settings → Graphics Quality → Ultra HD** is the default for new players. The 3D image scales up to 3840 × 2160 on desktop or 1920 × 1080 on touch devices. The game lowers the resolution and effects when frames slow down, then restores detail after sustained smooth play. **High** and **Medium** set lower limits. Switching quality keeps your progress.
 
 ## Hand Drive
 

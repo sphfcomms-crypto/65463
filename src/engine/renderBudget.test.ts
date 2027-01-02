@@ -4,12 +4,29 @@ import { RenderBudget } from './renderBudget';
 
 test('touch displays stay within the landscape pixel budget on rotation and high DPR', () => {
   const b = new RenderBudget(true);
-  assert.equal(b.width(852, 393, 3, 'ultra'), 1152);
-  assert.equal(b.width(1024, 768, 3, 'high'), 960);
+  assert.equal(b.width(852, 393, 3, 'ultra'), 1920);
+  assert.equal(b.width(1024, 768, 3, 'high'), 1120);
   assert.equal(b.width(1024, 768, 3, 'medium'), 800);
   assert.ok(b.width(393, 852, 3, 'ultra') < 680);
   assert.equal(b.width(393, 852, 3, 'ultra') % 16, 0);
-  assert.equal(new RenderBudget(false).width(1920, 1080, 1, 'ultra'), 1920);
+  assert.equal(b.samples('ultra', 1920), 0);
+  assert.equal(new RenderBudget(true, true).width(852, 393, 3, 'ultra'), 960);
+});
+
+test('Ultra HD fits native and high density screens, respecting GPU and sampling limits', () => {
+  const b = new RenderBudget(false);
+  assert.equal(b.width(3840, 2160, 1, 'ultra'), 3840);
+  assert.equal(b.width(1920, 1080, 2, 'ultra'), 3840);
+  assert.equal(b.width(1920, 1080, 1, 'ultra'), 2304);
+  assert.equal(b.width(3840, 2160, 1, 'high'), 1920);
+  assert.equal(b.width(3840, 2160, 1, 'medium'), 1280);
+  assert.equal(b.width(7680, 4320, 2, 'ultra', 2055), 2048);
+  assert.equal(b.samples('ultra', 3840), 0);
+  assert.equal(b.samples('ultra', 2304), 4);
+  assert.equal(b.samples('high', 1920), 0);
+  for (let frame = 0; frame < 26; frame++) b.sample(1 / 30);
+  assert.equal(b.width(3840, 2160, 1, 'ultra'), 2880);
+  assert.equal(b.samples('ultra', 2304), 0);
 });
 
 test('sustained drops trigger a bounded reduction, with a long recovery window', () => {
@@ -42,4 +59,17 @@ test('entry level devices ramp up only after stable frames and ease back under l
   assert.ok(!b.economical);
   b.reset();
   assert.ok(b.economical);
+});
+
+test('isolated loading pauses are ignored but consecutive stalls shed render load', () => {
+  const b = new RenderBudget(false);
+  for (let i = 0; i < 6; i++) {
+    assert.equal(b.sample(.8), false);
+    assert.equal(b.sample(1 / 60), false);
+  }
+  for (let i = 0; i < 4; i++) b.sample(.31);
+  assert.equal(b.width(3840, 2160, 1, 'ultra'), 2880);
+  for (let i = 0; i < 30; i++) b.sample(.35);
+  assert.ok(b.skipPost);
+  assert.equal(b.width(3840, 2160, 1, 'ultra'), 1280);
 });

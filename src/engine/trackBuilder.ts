@@ -3,6 +3,7 @@ import { getTrackById } from '../data/tracks';
 import type { ModelId } from '../data/fleet';
 import { TrackSpline, SplineSample } from '../simulation/spline';
 import type { WeatherEnvironmentState } from '../simulation/weatherSystem';
+import { landscapeAir } from './landscape';
 import { coatCar, paveRoad } from './raceSurfaces';
 import { loadCar } from './carBuilder';
 import { mirror, model, Sprint, sun, surface, settings } from './pack';
@@ -48,26 +49,11 @@ export async function circuit(set: Sprint, id: ModelId, mobile: boolean) {
   sky.traverse((o) => {
     if (o instanceof T.Mesh) skyMaterials.push(o.material);
   });
-  if (!neon)
-    for (const mat of skyMaterials) {
-      mat.onBeforeCompile = (program) => {
-        program.uniforms.hazeTone = { value: fog.color };
-        program.uniforms.horizonLine = { value: sea ? 0.619 : 0.58 };
-        program.fragmentShader =
-          'uniform vec3 hazeTone; uniform float horizonLine;\n' +
-          program.fragmentShader.replace(
-            '#include <opaque_fragment>',
-            `
-          float horizonMist = 1.-smoothstep(0.,.23,abs(vMapUv.y-horizonLine));
-          outgoingLight = mix(outgoingLight,hazeTone,horizonMist*.59);
-          #include <opaque_fragment>
-        `
-          );
-      };
-    }
   // Meshopt bakes the horizon radius into the node's local transform.
   sky.scale.multiplyScalar(0.76);
   sky.rotation.y = -info.controlPoints3D[64].heading! + (sea ? -0.368 : neon ? 0.082 : 0);
+  const asphalt = surface(world, 'Asphalt');
+  const atmosphere = landscapeAir(set.id, skyMaterials[0], sky.rotation.y, fog, asphalt.normalMap);
   const rivals: ModelId[] = ['Tempesta-GT', 'Luce-RS', 'Veloce-GT', 'Furia-R'];
   const [cars, airUnit] = await Promise.all([
     Promise.all(
@@ -107,7 +93,6 @@ export async function circuit(set: Sprint, id: ModelId, mobile: boolean) {
     mobile ? 24 : 44
   );
   if (mobile) key.shadow.mapSize.set(896, 896);
-  const asphalt = surface(world, 'Asphalt');
   const dryRoughness = asphalt.roughness;
   const dryMetalness = asphalt.metalness;
   const puddle = mobile ? undefined : mirror(scene, 13.08, 36, 0.165, asphalt.normalMap);
@@ -122,19 +107,20 @@ export async function circuit(set: Sprint, id: ModelId, mobile: boolean) {
 
   const root = world.children[0];
   batchScenery(root);
-  const finishes = new Set<T.MeshStandardMaterial>();
+  const finishes = new Set<T.Material>();
   root.traverse((o) => {
-    if (!(o instanceof T.Mesh) || o.material.isMeshBasicMaterial) return;
-    const mat = o.material as T.MeshStandardMaterial;
+    if (!(o instanceof T.Mesh) || o.material === skyMaterials[0]) return;
+    const mat = o.material as T.MeshStandardMaterial | T.MeshBasicMaterial;
     if (mobile) {
-      // Keep silhouettes that actually shade the road. Omit tiny shadow casters.
-      o.castShadow = /^(Rock|Leaves|Fir|Cypress|Limewash_|Bridge|Cement|Office|Powder)/.test(
-        mat.name
-      );
+      o.castShadow =
+        !o.material.isMeshBasicMaterial &&
+        /^(Rock|Limewash_|Bridge|Cement|Office|Powder)/.test(mat.name);
       if (mat.map) mat.map.anisotropy = mat === asphalt ? 4 : 2;
     }
     if (finishes.has(mat)) return;
     finishes.add(mat);
+    atmosphere.bind(mat);
+    if (!(mat instanceof T.MeshStandardMaterial)) return;
     if (/^(Honey|Lemon|Pink)$/.test(mat.name)) mat.emissiveIntensity *= 0.53;
     if (/^(Leaves|Cypress|Trunk|Rock|Limewash_|Roof_tiles|Shutter|Signal|White)/.test(mat.name)) {
       mat.color
@@ -153,13 +139,7 @@ export async function circuit(set: Sprint, id: ModelId, mobile: boolean) {
       const bounds = new T.Box3().setFromObject(child);
       child.updateMatrix();
       child.matrixAutoUpdate = false;
-      const fine = /Scenery_(Shutter|Pane|Gallery|Trunk)/.test(child.name);
-      return {
-        fine,
-        child,
-        center: bounds.getCenter(new T.Vector3()),
-        radius: bounds.getSize(new T.Vector3()).length() * 0.5,
-      };
+      return { child, bounds };
     });
   const scratch = new T.Color();
   const weather = (env?: WeatherEnvironmentState) => {
@@ -181,9 +161,7 @@ export async function circuit(set: Sprint, id: ModelId, mobile: boolean) {
         scratch.set(env.fogColorHex),
         Math.min(0.88, sunDown + 0.33 * rain + 0.13 * twilight)
       );
-    fog.density =
-      (neon ? 0.0046 + rain * 0.0016 : (sea ? 0.0059 : 0.0057) + rain * 0.004) +
-      (mobile ? 0.0012 : 0);
+    fog.density = neon ? 0.00135 + rain * 0.00057 : (sea ? 0.0018 : 0.00157) + rain * 0.00122;
     for (const mat of skyMaterials) {
       mat.color.setRGB(1, 1, 1);
       mat.color
@@ -205,7 +183,7 @@ export async function circuit(set: Sprint, id: ModelId, mobile: boolean) {
     point: SplineSample,
     env?: WeatherEnvironmentState,
     reflect = true,
-    far = 255,
+    far = mobile ? 240 : 365,
     seconds = 0
   ) {
     const { s, position: p, tangent: t } = point;
@@ -213,9 +191,10 @@ export async function circuit(set: Sprint, id: ModelId, mobile: boolean) {
     const ahead = path.sampleAtDistance(s + 16).position;
     key.target.position.copy(ahead);
     key.position.copy(ahead).add(sunlight);
-    for (const { child, center, radius, fine } of volumes) {
-      const range = fine ? (mobile ? 58 : 112) : far;
-      child.visible = camera.position.distanceToSquared(center) < (radius + range) ** 2;
+    // Cull whole groups only after their far fade. Trees keep their trunks
+    // and houses retain windows, shutters and balconies at the same distance.
+    for (const { child, bounds } of volumes) {
+      child.visible = bounds.distanceToPoint(camera.position) < far;
     }
     // The chase helicopter banks over the water on the opening straight.
     // It falls behind the leaders as the road begins to climb.
@@ -235,6 +214,7 @@ export async function circuit(set: Sprint, id: ModelId, mobile: boolean) {
       aircraft.visible = s < 710 && cars[0].root.visible;
     }
     const reflective = weather(env) && reflect && !!puddle;
+    atmosphere.update(far, env?.rainIntensity ?? 0, env?.nightLightsIntensity ?? 0, seconds);
     roadLighting(cars[0], env?.surfaceWetness ?? 0, reflective);
     if (puddle) puddle.visible = reflective;
     if (puddle?.visible) {

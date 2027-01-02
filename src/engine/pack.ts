@@ -109,21 +109,28 @@ export function mirror(
   mat.depthWrite = false;
   mat.uniforms.noiseMap = { value: texture };
   mat.uniforms.strength = { value: opacity };
-  mat.fragmentShader = mat.fragmentShader
-    .replace(
-      'uniform vec3 color;',
-      'uniform vec3 color; uniform sampler2D noiseMap; uniform float strength;'
-    )
-    .replace(
-      'vec4 base = texture2DProj( tDiffuse, vUv );',
-      `
+  mat.vertexShader =
+    'varying vec2 surfaceUV;\n' +
+    mat.vertexShader.replace('vUv = textureMatrix', 'surfaceUV = uv; vUv = textureMatrix');
+  mat.fragmentShader =
+    'varying vec2 surfaceUV;\n' +
+    mat.fragmentShader
+      .replace(
+        'uniform vec3 color;',
+        'uniform vec3 color; uniform sampler2D noiseMap; uniform float strength;'
+      )
+      .replace(
+        'vec4 base = texture2DProj( tDiffuse, vUv );',
+        `
+      vec2 edge = abs(surfaceUV-.5)*2.;
+      float feather = (1.-smoothstep(.79,1.,edge.x)) * (1.-smoothstep(.31,.98,edge.y));
       vec2 uv = vUv.xy / vUv.w;
       uv += (texture2D(noiseMap,uv*vec2(4.5,12.)).rg-.5)*vec2(.049,.125);
       vec4 base = (texture2D(tDiffuse,uv)+texture2D(tDiffuse,uv+vec2(.0,.004))
                    + texture2D(tDiffuse,uv-vec2(.0,.004))) / 3.;
     `
-    )
-    .replace('blendOverlay( base.rgb, color ), 1.0', 'base.rgb, strength');
+      )
+      .replace('blendOverlay( base.rgb, color ), 1.0', 'base.rgb, strength*feather');
   scene.add(plane);
   return plane;
 }

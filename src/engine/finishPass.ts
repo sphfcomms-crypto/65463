@@ -88,7 +88,7 @@ export class FinishPass {
          if(sprint>.5){
            vec2 delta = (v-sun.xy)*vec2(1.65,1.);
            flareAmount = sun.z * exp(-dot(delta,delta)*3.85);
-           c+=vec3(1.,.73,.46)*flareAmount*(.033+.245*haze);
+           c+=vec3(1.,.73,.46)*flareAmount*(.016+.057*haze);
          }
          if (isRolling>.5){
            vec2 rel=(v-vec2(.37,.866))*vec2(1.7,1.);
@@ -98,14 +98,14 @@ export class FinishPass {
          gl_FragColor=vec4(c,1.);
          #include <tonemapping_fragment>
          vec3 toned=gl_FragColor.rgb;
-         if(d>.9997){toned=mix(c0,toned,isRolling>.5?.77:sprint>.5?.54:.07);}
+         if(d>.9997 && sprint<.5){toned=mix(c0,toned,isRolling>.5?.77:.07);}
          if(sprint>.5){
-           toned += vec3(1.,.77,.54)*flareAmount*.046*haze;
+           toned += vec3(1.,.77,.54)*flareAmount*.014*haze;
            toned = mix(toned,toned*vec3(.87,.968,1.062)+vec3(.006,.009,.014),
               .64*(1.-smoothstep(.01,.27,toned.g)));
          }
          float gray=dot(toned,vec3(.2126,.7152,.0722));
-         toned=mix(vec3(gray),toned,sprint>.5?mix(1.086,.78,haze):1.145);
+         toned=mix(vec3(gray),toned,sprint>.5?mix(1.086,.96,haze):1.145);
          float edge=dot(v-.5,v-.5);
          toned*=1.-.76*edge*edge-.194*edge;
          gl_FragColor.rgb=pow(max(toned,vec3(0.)),vec3(1.08));

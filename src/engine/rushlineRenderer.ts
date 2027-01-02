@@ -323,7 +323,10 @@ export class RushlineGraphicsEngine {
   }
 
   private project(p: { x: number; y: number; z: number }) {
-    this.projected.copy(p).y += 1.62;
+    this.projected.copy(p);
+    // A marker without a visible car can look like it is pinned to a cliff.
+    if (this.projected.distanceToSquared(this.camera.position) > 160 * 160) return null;
+    this.projected.y += 1.62;
     const q = this.projected.project(this.camera);
     const x = Math.round((q.x + 1) * 960),
       y = Math.round((1 - q.y) * 540);
@@ -440,13 +443,14 @@ export class RushlineGraphicsEngine {
       sample,
       env,
       this.tier === 'ultra' && this.budget.scale > 0.74,
-      this.mobile ? 84 + 106 * this.budget.scale : this.tier === 'medium' ? 175 : 255,
+      this.mobile ? 100 + 150 * this.budget.scale : this.tier === 'medium' ? 256 : 365,
       session.elapsedMs * 0.001 - Math.max(0, countdown)
     );
     this.draw(stage, speed * 0.63 + (p.nitroActive ? 0.38 : 0));
     if (launch > 0.08) return noMarkers;
     const rivalMarkers: ProjectedMarker[] = [];
     for (const rival of session.rivals) {
+      if (rival.vehicle.trackDistanceS >= spline.totalLength) continue;
       const mark = this.project(rival.vehicle.position);
       if (mark) rivalMarkers.push({ ...mark, rank: session.getVehicleRank(rival.vehicle.id) });
     }

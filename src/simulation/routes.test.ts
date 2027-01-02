@@ -9,6 +9,20 @@ const stock = computeCarStats(DEFAULT_UPGRADES_CHECK);
 const gas = { throttle: 1, brake: 0, steer: 0, drift: false, nitro: false, recover: false };
 
 for (const track of TRACKS) {
+  test(track.id + ' keeps finished rivals on the apron when the player stops', () => {
+    const race = new RaceSession(track, stock);
+    const end = race.spline.sampleAtDistance(race.spline.totalLength);
+    for (let i = 0; i < 85 * 30; i++) race.step(1 / 30, { ...gas, throttle: 0 }, stock);
+    for (const { vehicle: v } of race.rivals) {
+      const dx = v.position.x - end.position.x,
+        dz = v.position.z - end.position.z;
+      assert.equal(v.trackDistanceS, race.spline.totalLength);
+      assert.ok(Math.abs(dx * end.right.x + dz * end.right.z) < track.roadWidth / 2);
+      assert.ok(Math.hypot(dx, dz) < 180);
+      assert.ok(Math.abs(v.position.y - end.position.y) < 0.02);
+      assert.equal(v.speedMs, 0);
+    }
+  });
   test(
     track.id + ' follows the exported GLB centreline and finishes from the starting gate',
     () => {

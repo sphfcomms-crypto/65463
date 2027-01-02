@@ -27,6 +27,36 @@ interface RivalController {
   laneTimer: number;
 }
 
+// At the end of the timed spline the GLB continues along a flat tangent.
+// Let finished rivals slow on this apron instead of driving off the map
+// when a player stops to look around. Keep the timed distance fixed.
+function coastAfterFinish(v: VehicleState, spline: TrackSpline, dt: number) {
+  const end = spline.samples[spline.samples.length - 1];
+  const { position: p, right: r } = end;
+  const heading = Math.atan2(end.tangent.x, -end.tangent.z);
+  const dx = Math.sin(heading),
+    dz = -Math.cos(heading);
+  v.speedMs *= Math.exp(-0.69 * dt);
+  if (v.speedMs < 0.25) v.speedMs = 0;
+  const ds = v.speedMs * dt;
+  const distance = Math.max(0, (v.position.x - p.x) * dx + (v.position.z - p.z) * dz) + ds;
+  v.position.x = p.x + dx * distance + r.x * v.lateralOffset;
+  v.position.z = p.z + dz * distance + r.z * v.lateralOffset;
+  v.position.y = p.y;
+  v.velocity.x = dx * v.speedMs;
+  v.velocity.z = dz * v.speedMs;
+  v.yaw = heading;
+  v.speedKmh = v.speedMs * 3.6;
+  v.drifting = v.nitroActive = false;
+  v.pitch = v.speedMs > 3 ? 0.026 : 0;
+  v.roll = v.angularYawRate = 0;
+  for (const wheel of v.wheels) {
+    wheel.spinAngle += ds / 0.359;
+    wheel.skidding = false;
+    wheel.steerAngle = 0;
+  }
+}
+
 export interface RaceFinishSummary {
   place: number;
   elapsedMs: number;
@@ -301,6 +331,10 @@ export class RaceSession {
       );
 
       for (const rival of this.rivals) {
+        if (rival.vehicle.trackDistanceS >= this.spline.totalLength) {
+          coastAfterFinish(rival.vehicle, this.spline, this.fixedDt);
+          continue;
+        }
         const aiIn = this.computeAiInput(rival, this.fixedDt);
         const rivalFriction = computeSurfaceFriction(
           this.weatherState.surfaceWetness,

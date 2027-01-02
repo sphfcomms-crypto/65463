@@ -289,7 +289,8 @@ export class RushlineGraphicsEngine {
       ghost(null);
       this.effects.group.visible = !results;
       if (results) {
-        const point = path.sampleAtDistance(108 + ((time * 9) % 125));
+        // Coast into the podium shot without jumping back to the start.
+        const point = path.sampleAtDistance(108 + 125 * (1 - Math.exp(-time * 9 / 125)));
         const { position: p, tangent: t, right: r } = point;
         cars[0].place(point, 0);
         cars[1].place(path.sampleAtDistance(point.s - 10), -3.5);
@@ -301,8 +302,8 @@ export class RushlineGraphicsEngine {
         cam.fov = 31;
         cam.setViewOffset(1920, 1080, -294, -25, 1920, 1080);
         update(cam, point, undefined, this.tier !== 'medium' && !this.budget.economical);
-        this.post.motion.copy(t);
-        blur = 0.55;
+        // The camera travels with the winner. Keep the whole car in focus,
+        // including the nose at the far right of the offset frame.
       } else {
         const s = vista(cam, time);
         if (!instant && options) {

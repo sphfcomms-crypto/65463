@@ -10,7 +10,17 @@ export class RenderBudget {
   private frames = 0;
   private slow = 0;
   private stableSeconds = 0;
-  constructor(readonly mobile: boolean) {}
+  constructor(readonly mobile: boolean, readonly constrained = false) {
+    this.reset();
+  }
+
+  get economical() {
+    return this.level >= 2;
+  }
+
+  get skipPost() {
+    return this.level === steps.length - 1;
+  }
 
   get scale() {
     return steps[this.level];
@@ -27,14 +37,15 @@ export class RenderBudget {
   }
 
   reset() {
-    this.level = this.elapsed = this.frames = this.slow = this.stableSeconds = 0;
+    this.level = this.constrained ? 2 : 0;
+    this.elapsed = this.frames = this.slow = this.stableSeconds = 0;
   }
 
   sample(dt: number) {
     if (dt <= 0 || dt > 0.25) return false;
     this.elapsed += dt;
     this.frames++;
-    if (dt > 0.023) this.slow++;
+    if (dt > 0.021) this.slow++;
     if (this.elapsed < 0.72 || this.frames < 9) return false;
     const previous = this.level;
     if (this.slow > this.frames * 0.26) {

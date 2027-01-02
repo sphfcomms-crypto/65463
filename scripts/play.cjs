@@ -16,6 +16,9 @@ const types = {
   '.jpg': 'image/jpeg',
   '.png': 'image/png',
   '.woff2': 'font/woff2',
+  '.txt': 'text/plain; charset=utf-8',
+  '.wasm': 'application/wasm',
+  '.task': 'application/octet-stream',
   '.glb': 'model/gltf-binary',
   '.hdr': 'application/octet-stream',
   '.svg': 'image/svg+xml',
@@ -39,6 +42,9 @@ const server = http.createServer((req, res) => {
   const type = types[path.extname(file)];
   const stat = fs.statSync(file, { throwIfNoEntry: false });
   if (!type || !stat?.isFile()) return fail(404);
+  if (url.startsWith('/assets/hand.worker-')) {
+    res.setHeader('Content-Security-Policy', "connect-src 'self'");
+  }
   res.writeHead(200, {
     'Content-Type': type,
     'Content-Length': stat.size,

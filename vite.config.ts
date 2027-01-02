@@ -6,6 +6,7 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
+    worker: { format: 'es' as const },
     plugins: [
       react(),
       tailwindcss(),
@@ -22,6 +23,12 @@ export default defineConfig(() => {
           const distDir = path.resolve(import.meta.dirname, 'dist');
           const srcAssets = path.resolve(import.meta.dirname, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
+          const mediaPipeDir = path.resolve(import.meta.dirname, 'node_modules/@mediapipe/tasks-vision');
+          const steeringDir = path.join(distDir, 'steering');
+          fs.mkdirSync(steeringDir, { recursive: true });
+          for (const file of ['LICENSE', 'NOTICE']) {
+            fs.copyFileSync(path.join(mediaPipeDir, file), path.join(steeringDir, file + '.txt'));
+          }
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }

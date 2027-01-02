@@ -20,6 +20,8 @@ import { TimeOfDayPreset, WeatherPreset } from './simulation/weatherSystem';
 import { RapierPhysicsBridge } from './simulation/rapierBridge';
 import { CameraMode, RushlineGraphicsEngine } from './engine/rushlineRenderer';
 import { ProceduralAudioEngine } from './audio/synthAudio';
+import { HandDrive } from './components/HandDrive';
+import { HandWheel } from './input/handWheel';
 import { UnifiedInputManager } from './input/inputManager';
 import {
   EventSelectScreen,
@@ -62,6 +64,14 @@ export default function App() {
     () => launch.reviewShot?.selectedUpgrade ?? 'engine'
   );
   const [inspectRear, setInspectRear] = useState(false);
+  const wheel = useMemo(() => new HandWheel(), []);
+  const [hands, setHands] = useState<'off' | 'setup' | 'drive'>('off');
+  const openHands = () => {
+    inputRef.current?.clearHeldInputs();
+    audioRef.current?.playUiClick();
+    wheel.reset();
+    setHands('setup');
+  };
   const [isPaused, setIsPaused] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [cameraMode, setCameraMode] = useState<CameraMode>('chase');
@@ -94,6 +104,7 @@ export default function App() {
   const runtimeRef = useRef({
     view,
     selectedTrackId,
+    hands,
     isPaused,
     isSettingsOpen,
     isReviewMode,
@@ -102,6 +113,7 @@ export default function App() {
   runtimeRef.current = {
     view,
     selectedTrackId,
+    hands,
     isPaused,
     isSettingsOpen,
     isReviewMode,
@@ -115,11 +127,17 @@ export default function App() {
     return store.subscribe((next) => setSaveState(next));
   }, [store]);
 
+  // Pausing, switching tabs or leaving a race releases the camera.
+  useEffect(() => {
+    if (hands === 'drive' && (view !== 'race' || isPaused)) setHands('off');
+    if (isPaused || hands === 'setup') inputRef.current?.clearHeldInputs();
+  }, [view, hands, isPaused]);
+
   // Mirror state machine to document.body.dataset.state & classes
   useEffect(() => {
     if (typeof document === 'undefined') return;
     if (view === 'race') {
-      document.body.dataset.state = isPaused ? 'paused' : 'playing';
+      document.body.dataset.state = isPaused || hands === 'setup' ? 'paused' : 'playing';
     } else if (view === 'results') {
       document.body.dataset.state = 'gameover';
     } else {
@@ -127,7 +145,7 @@ export default function App() {
     }
     document.body.classList.toggle('review-mode', isReviewMode);
     document.body.classList.toggle('reduced-motion', saveState.settings.reducedMotion);
-  }, [view, isPaused, isReviewMode, saveState.settings.reducedMotion]);
+  }, [view, hands, isPaused, isReviewMode, saveState.settings.reducedMotion]);
 
   // Uniform 1920x1080 Stage Scaling (min(vw/1920, vh/1080))
   useEffect(() => {
@@ -271,6 +289,7 @@ export default function App() {
     let cancelled = false;
     let lastTimeMs = performance.now();
     const bootTimeMs = lastTimeMs;
+    let lastBackdrop = -Infinity;
 
     const tick = () => {
       if (cancelled) return;
@@ -278,16 +297,19 @@ export default function App() {
       const rawDt = (nowMs - lastTimeMs) / 1000;
       lastTimeMs = nowMs;
       const dt = Math.min(0.125, Math.max(0.001, rawDt));
-      if (runtimeRef.current.view === 'race' && !runtimeRef.current.isPaused && !isReviewMode)
+      const cur = runtimeRef.current;
+      if (cur.view === 'race' && !cur.isPaused && cur.hands !== 'setup' && !isReviewMode)
         engine.pace(rawDt);
       const elapsedSec = (nowMs - bootTimeMs) / 1000;
 
-      const cur = runtimeRef.current;
       const edges = input.consumeEdges();
 
       // Global keyboard shortcuts
       if (edges.pausePressed) {
-        if (cur.isSettingsOpen) {
+        if (cur.hands === 'setup') {
+          setHands('off');
+          if (cur.view === 'race') setIsPaused(true);
+        } else if (cur.isSettingsOpen) {
           setIsSettingsOpen(false);
         } else if (cur.view === 'race' && !cur.isReviewMode) {
           setIsPaused((p) => !p);
@@ -298,13 +320,13 @@ export default function App() {
         }
       }
 
-      if (!cur.isSettingsOpen && edges.cameraPressed && cur.view === 'race' && !cur.isPaused) {
+      if (cur.hands !== 'setup' && !cur.isSettingsOpen && edges.cameraPressed && cur.view === 'race' && !cur.isPaused) {
         const nextMode = engine.cycleCameraMode();
         setCameraMode(nextMode);
       }
 
       if (
-        edges.startConfirmPressed &&
+        edges.startConfirmPressed && cur.hands !== 'setup' &&
         !cur.isSettingsOpen &&
         !cur.isReviewMode &&
         (cur.view === 'grid' ||
@@ -331,6 +353,14 @@ export default function App() {
         }
       }
 
+      // Free GPU time for camera setup while a dialog covers the scene. Keep
+      // polling input every frame so resuming never inherits a large timestep.
+      if ((cur.hands === 'setup' || cur.isPaused || cur.isSettingsOpen) &&
+          engine.ready && nowMs - lastBackdrop < 100) {
+        rafId = window.requestAnimationFrame(tick);
+        return;
+      }
+      lastBackdrop = nowMs;
       if (cur.view === 'race') {
         if (cur.isReviewMode && launch.reviewShot?.hudValues) {
           // Deterministic static 3D review render for ?shot=06..08
@@ -347,7 +377,12 @@ export default function App() {
             engine.mountRaceWorld(cur.selectedTrackId);
           }
 
-          const frozen = cur.isPaused || cur.isSettingsOpen || !engine.ready;
+          const realign = cur.hands === 'drive' && wheel.needsAlignment(nowMs);
+          if (realign) {
+            wheel.reset();
+            setHands('setup');
+          }
+          const frozen = realign || cur.hands === 'setup' || cur.isPaused || cur.isSettingsOpen || !engine.ready;
           if (!frozen && countdown.current > -1) countdown.current -= dt;
           if (countLabel.current) {
             const n = countdown.current;
@@ -359,7 +394,10 @@ export default function App() {
           const pausedNow = frozen || countdown.current > 0;
           const vehInput = pausedNow
             ? { throttle: 0, brake: 0, steer: 0, nitro: false, drift: false, recover: false }
-            : input.sampleVehicleInput();
+            : input.sampleVehicleInput(
+                cur.hands === 'drive' ? wheel.sample(nowMs) : undefined,
+                session.player.speedKmh
+              );
 
           if (!pausedNow) {
             const liveStats = computeCarStats(cur.saveState.upgrades);
@@ -504,7 +542,7 @@ export default function App() {
       rapier.dispose();
       engine.dispose();
     };
-  }, [buildRaceSession, launch, startLiveRace, store]);
+  }, [buildRaceSession, launch, startLiveRace, store, wheel]);
 
   // Propagate settings updates to graphics, active race session & audio engines
   const handleUpdateSettings = (patch: Partial<PlayerSettings>) => {
@@ -581,6 +619,7 @@ export default function App() {
         {/* Isolated WebGL2 3D Viewport Layer */}
         <div ref={canvasMountRef} className="canvas-mount-layer" />
 
+        <div style={{ display: 'contents' }} inert={hands === 'setup'}>
         <div className="loading-strip" role="status">
           LOADING
         </div>
@@ -590,6 +629,7 @@ export default function App() {
         </div>
         {view === 'grid' && (
           <StartingGrid
+            onHands={openHands}
             onGarage={() => {
               audioRef.current?.playUiClick();
               setView('garage');
@@ -678,6 +718,7 @@ export default function App() {
         {/* 03–05 · World Series Event Selection Screen */}
         {view === 'events' && (
           <EventSelectScreen
+            onHands={openHands}
             selectedTrackId={selectedTrackId}
             saveState={saveState}
             isReviewMode={isReviewMode}
@@ -764,6 +805,7 @@ export default function App() {
             />
           ) : isPaused && view === 'race' ? (
             <PauseModal
+              onHands={openHands}
               trackName={currentTrack.name}
               cameraMode={cameraMode}
               ghostEnabled={saveState.settings.ghostEnabled}
@@ -800,6 +842,29 @@ export default function App() {
             />
           ) : null}
         </div>
+        </div>
+        {hands !== 'off' && (
+          <HandDrive
+            wheel={wheel}
+            driving={hands === 'drive'}
+            resume={view === 'race'}
+            onReady={() => {
+              if (hands !== 'setup' || document.hidden) return;
+              inputRef.current?.clearHeldInputs();
+              setHands('drive');
+              if (view === 'race') setIsPaused(false);
+              else {
+                if (view === 'grid') chooseCar('Veloce-GT');
+                startLiveRace(selectedTrackId);
+              }
+            }}
+            onError={() => setHands('setup')}
+            onClose={() => {
+              if (view === 'race' && hands === 'setup') setIsPaused(true);
+              setHands('off');
+            }}
+          />
+        )}
       </div>
     </div>
   );

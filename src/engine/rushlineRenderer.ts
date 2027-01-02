@@ -54,7 +54,11 @@ export class RushlineGraphicsEngine {
   readonly mobile =
     window.matchMedia('(pointer: coarse)').matches ||
     (navigator.maxTouchPoints > 0 && Math.min(screen.width, screen.height) <= 900);
-  private budget = new RenderBudget(this.mobile);
+  private budget = new RenderBudget(
+    this.mobile,
+    (navigator.hardwareConcurrency || 8) <= 4 ||
+      ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8) <= 3
+  );
   private post = new FinishPass(this.mobile);
   private effects = new RaceEffectsManager();
   private stage?: Stage;
@@ -127,7 +131,7 @@ export class RushlineGraphicsEngine {
       // keep stepping while the framebuffer changes size.
       if (!this.lastSession) this.firstFrame = true;
     }
-    this.renderer.shadowMap.enabled = this.tier !== 'medium';
+    this.renderer.shadowMap.enabled = this.tier !== 'medium' && !this.budget.economical;
   };
 
   setQuality(tier: GraphicsTier, reducedMotion: boolean) {
@@ -193,7 +197,7 @@ export class RushlineGraphicsEngine {
     if (this.lost) return;
     const { id, scene } = stage.set;
     const samples = !this.mobile && this.tier === 'ultra' && this.budget.scale > 0.8 ? 4 : 0;
-    if (this.tier === 'medium' || !this.renderer.extensions.has('EXT_color_buffer_float')) {
+    if (this.tier === 'medium' || this.budget.skipPost || !this.renderer.extensions.has('EXT_color_buffer_float')) {
       this.renderer.render(scene, this.camera);
     } else {
       this.post.draw(this.renderer, scene, this.camera, id, this.reducedMotion ? 0 : blur, samples);
@@ -378,7 +382,7 @@ export class RushlineGraphicsEngine {
       nitroActive: p.nitroActive,
       playerYaw: p.yaw,
       slope: t.y,
-      mobile: this.mobile,
+      mobile: this.mobile || this.budget.economical,
       reducedMotion: this.reducedMotion,
     });
     // Filter heading, never the entire world position. At race speed a lagging
@@ -442,8 +446,9 @@ export class RushlineGraphicsEngine {
       cam,
       sample,
       env,
-      this.tier === 'ultra' && this.budget.scale > 0.74,
-      this.mobile ? 100 + 150 * this.budget.scale : this.tier === 'medium' ? 256 : 365,
+      this.tier === 'ultra' && !this.budget.economical && this.renderer.extensions.has('EXT_color_buffer_float'),
+      this.mobile ? 100 + 150 * this.budget.scale :
+        this.tier === 'medium' || this.budget.economical ? 256 : 365,
       session.elapsedMs * 0.001 - Math.max(0, countdown)
     );
     this.draw(stage, speed * 0.63 + (p.nitroActive ? 0.38 : 0));

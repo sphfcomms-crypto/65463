@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { Reflector } from 'three/addons/objects/Reflector.js';
 import { getTrackById } from '../data/tracks';
 import type { ModelId } from '../data/fleet';
 import { TrackSpline, SplineSample } from '../simulation/spline';
@@ -6,7 +7,7 @@ import type { WeatherEnvironmentState } from '../simulation/weatherSystem';
 import { landscapeAir } from './landscape';
 import { coatCar, paveRoad } from './raceSurfaces';
 import { loadCar } from './carBuilder';
-import { mirror, model, Sprint, sun, surface, settings } from './pack';
+import { model, Sprint, sun, surface, settings } from './pack';
 
 // Keep instancing local to a stretch of the road. A single track-wide batch
 // would submit all trees and buildings even when only one bend is visible.
@@ -95,8 +96,18 @@ export async function circuit(set: Sprint, id: ModelId, mobile: boolean) {
   if (mobile) key.shadow.mapSize.set(896, 896);
   const dryRoughness = asphalt.roughness;
   const dryMetalness = asphalt.metalness;
-  const puddle = mobile ? undefined : mirror(scene, 13.08, 36, 0.165, asphalt.normalMap);
-  const roadLighting = paveRoad(asphalt, neon);
+  // Capture before opaque surfaces, then sample on the actual pavement.
+  // A separate flat plane would intersect the road at dips and crests.
+  const puddle = mobile ? undefined : new Reflector(new T.PlaneGeometry(1, 1), {
+    textureWidth: 832, textureHeight: 468, clipBias: .0004, multisample: 0,
+  });
+  if (puddle) {
+    puddle.frustumCulled = false;
+    puddle.renderOrder = -1000;
+    puddle.geometry.setDrawRange(0, 0);
+    scene.add(puddle);
+  }
+  const roadLighting = paveRoad(asphalt, neon, path.totalLength, puddle);
   const street = neon
     ? [-4.7, 4.7].map((x, i) => {
         const bulb = new T.PointLight([0x00beff, 0xff005e][i], 38, 13, 2);
@@ -116,6 +127,10 @@ export async function circuit(set: Sprint, id: ModelId, mobile: boolean) {
         !o.material.isMeshBasicMaterial &&
         /^(Rock|Limewash_|Bridge|Cement|Office|Powder)/.test(mat.name);
       if (mat.map) mat.map.anisotropy = mat === asphalt ? 4 : 2;
+    }
+    if (mat === asphalt) {
+      o.castShadow = false;
+      if (asphalt.normalMap) asphalt.normalMap.anisotropy = mobile ? 2 : 4;
     }
     if (finishes.has(mat)) return;
     finishes.add(mat);
@@ -171,10 +186,6 @@ export async function circuit(set: Sprint, id: ModelId, mobile: boolean) {
     }
     asphalt.roughness = T.MathUtils.lerp(dryRoughness, 0.316, wet);
     asphalt.metalness = T.MathUtils.lerp(dryMetalness, 0.205, wet);
-    if (puddle)
-      (puddle.material as T.ShaderMaterial).uniforms.strength.value = neon
-        ? 0.16 + wet * 0.046
-        : 0.195 * wet;
     return neon || wet > 0.19;
   };
   const sunlight = new T.Vector3(-38, 27, -46);

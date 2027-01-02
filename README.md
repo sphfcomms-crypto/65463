@@ -22,6 +22,17 @@ Use a current desktop browser with WebGL 2 and hardware acceleration. On phones,
 
 A gamepad and landscape touch controls are also supported. The garage shares upgrades across the four variants. Progress is stored locally for each browser origin. A different hostname or port has a separate save. For a less demanding render choose **Settings → Graphics → Medium**.
 
+## Hand Drive
+
+Choose **Hand Drive → Enable Camera** on the launch screen, the event screen or the pause menu. Use HTTPS or localhost. Put the device on a stable surface in landscape mode with the front camera facing you. Keep both hands well lit. Start at 9 and 3 o'clock, hands level and separated by about shoulder width for one second. The race starts automatically.
+
+- Rotate both hands clockwise for a right turn, counterclockwise for a left turn. Return to level for straight travel. The wheel in the HUD shows your angle.
+- Keep your normal spacing for automatic acceleration. Bring your hands to about half their original distance apart to brake, then spread them again. Keyboard, gamepad and touch can override individual axes.
+- If a hand leaves the frame, the throttle cuts and steering centres. After 1.25 seconds the race freezes until you align both hands again.
+- **Off** keeps driving on manual controls. Pausing, switching tabs and finishing release the camera. Use **Hand Drive** again to recalibrate.
+
+The game requests video only. It processes frames locally in a worker and does not save or upload camera frames. The model and WebAssembly load on demand after permission. If camera access or worker-based inference is unavailable, return to normal play. See the [MediaPipe notice](/steering/NOTICE.txt) on the deployed site.
+
 ## Run from source
 
 Use Node.js 22.12 or newer with npm, or the supplied Bun lockfile with Bun. No API keys are needed.

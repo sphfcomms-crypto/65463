@@ -1,4 +1,5 @@
 *.glb binary
 *.hdr binary
+*.task binary
 *.jpg binary
 *.cmd text eol=crlf

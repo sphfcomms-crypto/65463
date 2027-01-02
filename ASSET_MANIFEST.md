@@ -16,9 +16,13 @@ The four original exterior models share a coupé platform. Furia R is red, Veloc
 | Glacier | 2.65 km Alpine course | kloppenheim_06_puresky.hdr |
 | Tokyo | 2.90 km waterfront bridge | shanghai_bund.hdr |
 
-Each circuit has a matching file in `src/data/routes`. Rows hold X, Y, Z and heading in radians at one-metre spacing. Units are metres, +Y is up, +X points right, and −Z is forward. The road is 13.8 metres wide. The marked start and finish are 16 metres from the start of the mesh and 12 metres before its end. Each track continues behind the start and 384 metres past the last spline sample. These sections are scenery and braking space outside the timed race. Corner signs follow the road surface. In the Riviera pack, window trim and shutters share the vertex-coloured `Facade` material. The trackside geometry provides parallax. Distant sky and mountains use panoramas. Some foliage uses alpha cutouts.
+Each circuit has a matching file in `src/data/routes`. Rows hold X, Y, Z and heading in radians at one-metre spacing. Units are metres, +Y is up, +X points right, and −Z is forward. The road is 13.8 metres wide. The player starts at station 16. The finish gate sits at the last spline station. Asphalt UVs encode lateral offset and negative station in units of 4.6 metres. The runtime shader uses those coordinates for lane paint, starting boxes and chequered lines. Each track continues behind the start and 384 metres past the last spline sample. These sections are scenery and braking space outside the timed race. Corner signs follow the road surface. In the Riviera pack, window trim and shutters share the vertex-coloured `Facade` material. The trackside geometry provides parallax. Distant sky and mountains use panoramas. Some foliage uses alpha cutouts.
 
 The Riviera flyby uses `worlds/AirUnit.glb`, a standalone lightweight version of the Highlands helicopter with a moving rotor. The shipping GLBs use Meshopt geometry compression. Textured models include embedded WebP images and PBR maps. The GLTFLoader decoder comes from Three.js. The original surface maps are unnecessary at runtime. `grid.jpg` is a render from the launch stage used while loading. The three `thumb_*` images under `src/assets/images` supply event cards. No static race screenshot is used for driving.
+
+## Optional camera controls
+
+The [MediaPipe Hand Landmarker](https://developers.google.com/edge/mediapipe/solutions/vision/hand_landmarker?tab=Web) runs in a dedicated worker. The [float16 v1 task bundle](https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task) lives at `public/steering/hand_landmarker.task`. Vite ships the worker, loader and WASM module from `@mediapipe/tasks-vision` 1.5.0 and copies its license and notice to `dist/steering`. Camera frames and test images are not game assets.
 
 ## Sources
 

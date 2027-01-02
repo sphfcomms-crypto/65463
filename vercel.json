@@ -1,0 +1,10 @@
+{
+  "headers": [
+    {
+      "source": "/assets/hand.worker-:hash.js",
+      "headers": [
+        { "key": "Content-Security-Policy", "value": "connect-src 'self'" }
+      ]
+    }
+  ]
+}

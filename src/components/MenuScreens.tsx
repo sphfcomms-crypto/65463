@@ -1,3 +1,4 @@
+import { HandDriveButton } from './HandDrive';
 import { fleet, variant, type ModelId } from '../data/fleet';
 import React, { useState } from 'react';
 import {
@@ -120,7 +121,7 @@ export function RushlineHeader(props: {
   );
 }
 
-export function StartingGrid({ onGarage, onRace }: { onGarage: () => void; onRace: () => void }) {
+export function StartingGrid({ onGarage, onRace, onHands }: { onHands: () => void; onGarage: () => void; onRace: () => void }) {
   return (
     <main className="rl-screen-layer launch" aria-label="Rushline">
       <h1>
@@ -128,6 +129,7 @@ export function StartingGrid({ onGarage, onRace }: { onGarage: () => void; onRac
         RUSHLINE
       </h1>
       <div className="launch-actions">
+        <HandDriveButton onClick={onHands}/>
         <button type="button" className="rl-secondary-btn" onClick={onGarage}>
           <span className="rl-secondary-btn-inner">
             <GarageIcon />
@@ -448,6 +450,7 @@ export function EventSelectScreen(props: {
   onCycleWeather?: () => void;
   onCycleTod?: () => void;
   onToggleGhost?: () => void;
+  onHands: () => void;
   onStartRace: () => void;
 }) {
   const {
@@ -619,6 +622,7 @@ export function EventSelectScreen(props: {
         })}
       </div>
 
+      {!isReviewMode && <div className="event-wheel"><HandDriveButton onClick={props.onHands}/></div>}
       <div className="rl-primary-cta-wrap">
         <span className="rl-cta-slash" aria-hidden="true" />
         <button type="button" className="rl-primary-btn" data-start="true" onClick={onStartRace}>

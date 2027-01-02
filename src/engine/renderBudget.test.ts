@@ -30,3 +30,16 @@ test('sustained drops trigger a bounded reduction, with a long recovery window',
   b.reset();
   assert.equal(b.scale, 1);
 });
+
+test('entry level devices ramp up only after stable frames and ease back under load', () => {
+  const b = new RenderBudget(true, true);
+  assert.ok(b.economical);
+  assert.ok(!b.skipPost);
+  for (let frame = 0; frame < 40; frame++) b.sample(1 / 28);
+  assert.ok(b.skipPost);
+  for (let frame = 0; frame < 60 * 24; frame++) b.sample(1 / 60);
+  assert.equal(b.scale, 1);
+  assert.ok(!b.economical);
+  b.reset();
+  assert.ok(b.economical);
+});

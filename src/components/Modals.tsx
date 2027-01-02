@@ -7,6 +7,7 @@ export function PauseModal(props: {
   trackName: string;
   cameraMode: CameraMode;
   ghostEnabled: boolean;
+  onHands: () => void;
   onResume: () => void;
   onRestart: () => void;
   onCycleCamera: () => void;
@@ -36,6 +37,10 @@ export function PauseModal(props: {
           <button type="button" className="rl-modal-btn primary" onClick={onResume}>
             <span>RESUME RACE</span>
             <span>ESC</span>
+          </button>
+          <button type="button" className="rl-modal-btn" aria-label="HAND DRIVE" onClick={props.onHands}>
+            <span>HAND DRIVE</span>
+            <span>CAMERA</span>
           </button>
           <button type="button" className="rl-modal-btn" onClick={onRestart}>
             <span>RESTART EVENT</span>

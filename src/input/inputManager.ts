@@ -1,4 +1,5 @@
-import { VehicleInput } from '../simulation/vehiclePhysics';
+import type { WheelInput } from './handWheel';
+import type { VehicleInput } from '../simulation/vehiclePhysics';
 
 export interface EdgeCommands {
   pausePressed: boolean;
@@ -140,7 +141,7 @@ export class UnifiedInputManager {
     this.prevPadButtons[0] = bA;
   }
 
-  sampleVehicleInput(): VehicleInput {
+  sampleVehicleInput(wheel?: WheelInput, speedKmh = 0): VehicleInput {
     const accelKey =
       this.keysDown.has('KeyW') || this.keysDown.has('ArrowUp') || this.touchState.throttle;
     const brakeKey =
@@ -173,6 +174,14 @@ export class UnifiedInputManager {
       }
     }
 
+    if (wheel) {
+      // A manual input always owns its axis. Gesture braking cannot select reverse.
+      if (!leftKey && !rightKey && !steer) steer = wheel.steer;
+      if (!throttle && !brake) {
+        throttle = wheel.throttle;
+        brake = speedKmh > 5 ? wheel.brake : 0;
+      }
+    }
     const recover = this.recoverQueued;
     this.recoverQueued = false;
 

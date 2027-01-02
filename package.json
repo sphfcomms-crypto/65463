@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "node --import tsx --test src/simulation/simulation.test.ts src/simulation/routes.test.ts src/engine/renderBudget.test.ts",
+    "test": "node --import tsx --test src/simulation/simulation.test.ts src/simulation/routes.test.ts src/engine/renderBudget.test.ts src/input/handWheel.test.ts",
     "play": "node scripts/play.cjs"
   },
   "dependencies": {
@@ -18,6 +18,7 @@
     "@fontsource/barlow-condensed": "^6.0.3",
     "@fontsource/tomorrow": "^6.0.2",
     "@google/genai": "^2.4.0",
+    "@mediapipe/tasks-vision": "1.5.0",
     "@tailwindcss/vite": "^4.3.3",
     "@types/three": "^0.188.0",
     "@vitejs/plugin-react": "^6.1.1",
